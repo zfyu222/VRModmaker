@@ -248,7 +248,12 @@ player locomotion or custom VR UI **must** pass these four checks before human h
    - When a Unity VR mod disables `mainCam.enabled = false` to drive same-frame manual `Camera.Render()`,
      Unity returns `null` from `Camera.main`. Ban all post-boot `Camera.main` calls across gameplay,
      locomotion, and VR UI code — always pass/cache the live active VR `Camera` reference.
-5. **Physical held-prop visual verification (no empty-hand miming).**
+5. **Physical held-prop & ergonomic hand-pose visual verification (no empty-hand miming, no flat-spatula hands).**
+   - Whenever a mod renders tracked hands on OpenXR `grip/pose`, visually inspect a close-up mirror
+     capture of both hands in natural resting pose and holding a prop: verify **thumbs sit on TOP (`+Y`),
+     palms face INWARD toward each other (vertical handshake grip matching Quest Touch / Index / Pico),
+     fingers naturally curve around the controller grip**, and wrist-mounted artifacts sit on the
+     rotated real wrist rather than the thumb edge.
    - Whenever a mod replaces 1-click flat pickup/eating with physical VR grabbing, automated E2E must
      assert that while held, an **active, enabled, non-static-batched `MeshRenderer` (`isPartOfStaticBatch == false`)**
      sits at the holding hand's palm (`bounds.center` within `~0.15 m`) and actually moved away from

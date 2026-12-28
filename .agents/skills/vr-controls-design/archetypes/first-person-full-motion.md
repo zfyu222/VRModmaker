@@ -26,5 +26,15 @@ visibility and clipping rather than assuming a distance or FOV setting is enough
    [throwables](../topics/consumables-throwables.md) as applicable.
 7. Test handedness and seated/standing reach for every selected interaction from the start.
 
-**Watch out for:** gestures misfiring or fighting each other. Every gesture needs a trace event
-for its decisions, near misses included, and a test driver scenario.
+**Watch out for:**
+- **Gestures misfiring or fighting each other.** Every gesture needs a trace event for its
+  decisions, near misses included, and a test driver scenario.
+- **OpenXR `grip/pose` hand ergonomics (never build flat palm-down "spatula" hands).** Modern VR
+  controllers (Meta Quest Touch / Touch Plus, Valve Index, Pico 4, PSVR2) are held in a **vertical
+  handshake / pistol grip**: in OpenXR `grip/pose` (converted to Unity LH `+X right, +Y up, +Z forward`),
+  `+Y` points UP toward the thumb/faceplate, `-Y` points DOWN toward the pinky/strap, and palms face
+  **inward** (`+X` on Left hand, `-X` on Right hand) — rolled ~`±80–85°` around Z relative to a flat
+  palm-down hand, with fingers naturally curved around the handle and a ~`15–20°` ergonomic pitch into
+  the forearm. Always align hand visuals, wrist-mounted UI (inner wrist = palm side), and held-item
+  palm sockets to this real grip pose, and expose live `HandRollOffsetDeg` / `HandPitchOffsetDeg`
+  tuning knobs.
