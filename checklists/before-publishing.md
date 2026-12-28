@@ -38,7 +38,7 @@ the `vr-mod-release` skill, in `.agents/skills/` or `.claude/skills/`):
       features, and installation/uninstallation — with zero technical implementation details or
       dev bug-fixing diary mixed into the player README.
 - [ ] **Self-contained player zip.** Archive includes one-click `Install_VR_Mod.bat`,
-      `Uninstall_VR_Mod.bat`, bilingual `MANUAL_EN.md` and `MANUAL_ZH.md`, `LICENSE`,
+      `Uninstall_VR_Mod.bat`, bilingual `README.txt` (English) and `使用说明.txt` (Chinese), `LICENSE`,
       `THIRD_PARTY_NOTICES.txt`, and tested `payload/` with zero hardcoded local paths;
       `vrmod.py release-audit <slug> --require-permission` returns `VERDICT PASS`.
 - [ ] **Rendering gates.** The release skill's "Rendering gates" pass for the exact package you're

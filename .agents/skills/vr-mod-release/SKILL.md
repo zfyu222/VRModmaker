@@ -31,7 +31,7 @@ Two jobs: a clean public GitHub repository (`<game-english-name>-vrmod`) written
   5. **VR Adaptation Features (VR 适配性功能)**: Plain-language list of player-visible VR capabilities (6DoF stereo vision, motion-controller interactions, VR menus/UI, comfort options) plus a compact Quick Controls table.
   6. **Supported Platform & Game Version (适配的游戏平台与版本号)**: Store platform (Steam / GOG / Epic), exact tested game version/build, and plain-language note on safe version checks when the game updates.
   7. **Tested Hardware & Method (测试设备与测试方法)**: Record real tested hardware & method — author default baseline is **`NVIDIA GeForce RTX 5080 + Meta Quest 3 + Virtual Desktop (VD / OpenXR)`** with full real-headset playthrough and clean install/uninstall verification. Note untested headsets transparently.
-  8. **Chinese Localization Patch Compatibility & Install Order (汉化补丁兼容与安装顺序 — in `README.zh-CN.md` & `MANUAL_ZH.md`)**:
+  8. **Chinese Localization Patch Compatibility & Install Order (汉化补丁兼容与安装顺序 — in `README.zh-CN.md` & `使用说明.txt`)**:
      - If the original game lacks official Chinese and the VR Mod is compatible with a Chinese localization patch, explicitly state the **compatible patch name**, its **download URL** (always search the author's own GitHub repositories first via `vrmod.py release-init ... --find-zh-patch` or `gh repo list <owner>` and link that GitHub repo URL whenever found!), and the required **install order: install the Chinese localization patch FIRST, then install the VR Mod** (VR Mod layers on top of the localization patch, not vice versa; uninstalling the VR Mod restores pre-existing patch files cleanly).
      - Also note that a single VR Mod build **automatically adapts to both English and Chinese** (whether official Chinese or Chinese-patched), including all mod-added VR menus and prompts.
      - If the Chinese patch modifies the game EXE, record its digest in `manifest.json`'s `compatible_exe_sha256s` (`--zh-patch-exe-sha256`) so `Install_VR_Mod.bat` accepts both vanilla English and Chinese-patched EXEs cleanly.
@@ -45,8 +45,8 @@ Players extract one zip and immediately see clean, obvious entry points at the a
 <game-english-name>-vrmod-v<version>/
 ├── Install_VR_Mod.bat          # Double-click one-click installer (EN/ZH)
 ├── Uninstall_VR_Mod.bat        # Double-click one-click uninstaller (EN/ZH)
-├── MANUAL_EN.md                # English player manual (matches README content)
-├── MANUAL_ZH.md                # Chinese player manual (中文说明书，与 README 内容一致)
+├── README.txt                  # English player install & usage manual (matches README.md)
+├── 使用说明.txt                # Chinese player install & usage manual (中文安装与使用说明，与 README.zh-CN.md 一致)
 ├── LICENSE
 ├── THIRD_PARTY_NOTICES.txt
 ├── manifest.json               # Mod version, supported game build/SHA-256, preserve/owned paths
@@ -68,7 +68,7 @@ Always ship a companion `.sha256` checksum file alongside the zip on GitHub Rele
 # 2. Populate games/<slug>/release/:
 #    - Copy clean player-profile mod files into package/payload/
 #    - Add 3-5 clean VR feature screenshots into repo/docs/screenshots/
-#    - Customize player-facing README.md, README.zh-CN.md, MANUAL_EN.md, MANUAL_ZH.md, CHANGELOG.md, THIRD_PARTY_NOTICES
+#    - Customize player-facing README.md, README.zh-CN.md, README.txt, 使用说明.txt, CHANGELOG.md, THIRD_PARTY_NOTICES
 #    - Set preserve_paths / owned_paths in package/manifest.json
 
 # 3. Run automated release audit (checks <name>-vrmod, EN+ZH README cross-links, player purity,
@@ -160,6 +160,6 @@ For the first release, and every one that changes rendering, performance, compat
 - [ ] `checklists/before-publishing.md` reviewed by the human.
 - [ ] Clean end-to-end test from the built `.zip`: extract → `Install_VR_Mod.bat` → launch & verify in VR → `Uninstall_VR_Mod.bat` → clean vanilla game confirmed.
 - [ ] `README.md` (English) and `README.zh-CN.md` (Chinese) cross-linked, player-only (zero tech/dev clutter), with 3–5 clean VR feature screenshots under `docs/screenshots/`.
-- [ ] `MANUAL_EN.md` and `MANUAL_ZH.md` inside the zip match the README content accurately.
+- [ ] `README.txt` (English) and `使用说明.txt` (Chinese) inside the zip match the README content accurately and include clear install/uninstall steps.
 - [ ] `vrmod.py release-audit <slug> --require-permission` returns `VERDICT PASS`.
 - [ ] `vrmod.py release-publish <slug> --confirm-human-approved --dry-run` verified before live push.

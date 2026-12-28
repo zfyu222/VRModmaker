@@ -380,8 +380,8 @@ def init_release(
     copy_rendered("Uninstall_VR_Mod.bat", pkg_dir / "Uninstall_VR_Mod.bat")
     copy_rendered("scripts/install.ps1", pkg_dir / "scripts" / "install.ps1")
     copy_rendered("scripts/uninstall.ps1", pkg_dir / "scripts" / "uninstall.ps1")
-    copy_rendered("MANUAL_EN.md", pkg_dir / "MANUAL_EN.md")
-    copy_rendered("MANUAL_ZH.md", pkg_dir / "MANUAL_ZH.md")
+    copy_rendered("MANUAL_EN.md", pkg_dir / "README.txt")
+    copy_rendered("MANUAL_ZH.md", pkg_dir / "使用说明.txt")
     copy_rendered("LICENSE", pkg_dir / "LICENSE")
     copy_rendered("THIRD_PARTY_NOTICES.md", pkg_dir / "THIRD_PARTY_NOTICES.txt")
 
@@ -587,8 +587,8 @@ def audit_release(release_dir: Path, require_permission: bool = False) -> dict[s
         "Uninstall_VR_Mod.bat",
         "scripts/install.ps1",
         "scripts/uninstall.ps1",
-        "MANUAL_EN.md",
-        "MANUAL_ZH.md",
+        "README.txt",
+        "使用说明.txt",
         "LICENSE",
         "THIRD_PARTY_NOTICES.txt",
         "manifest.json",
@@ -606,12 +606,12 @@ def audit_release(release_dir: Path, require_permission: bool = False) -> dict[s
         add("package_structure", "FAIL", "package/payload/ is empty — copy built mod artifacts into payload/ first")
     else:
         manual_issues: list[str] = []
-        for mname in ("MANUAL_EN.md", "MANUAL_ZH.md"):
+        for mname in ("README.txt", "使用说明.txt"):
             mp = pkg_dir / mname
             for issue in _scan_player_doc_purity(mp):
                 manual_issues.append(f"{mname}: {issue}")
-        if not _ZH_CHAR_RE.search((pkg_dir / "MANUAL_ZH.md").read_text(encoding="utf-8", errors="ignore")):
-            manual_issues.append("MANUAL_ZH.md contains no Chinese text")
+        if not _ZH_CHAR_RE.search((pkg_dir / "使用说明.txt").read_text(encoding="utf-8", errors="ignore")):
+            manual_issues.append("使用说明.txt contains no Chinese text")
         if manual_issues:
             add("package_structure", "FAIL", "; ".join(manual_issues))
         else:
@@ -631,7 +631,7 @@ def audit_release(release_dir: Path, require_permission: bool = False) -> dict[s
             zh_doc_issues.append("manifest chinese_patch.name is empty/TBD")
         if not p_url or not p_url.startswith(("http://", "https://")):
             zh_doc_issues.append("manifest chinese_patch.url must be a valid http(s) download URL")
-        for doc_p in (zh_readme, pkg_dir / "MANUAL_ZH.md"):
+        for doc_p in (zh_readme, pkg_dir / "使用说明.txt"):
             if not doc_p.is_file():
                 continue
             dtxt = doc_p.read_text(encoding="utf-8", errors="ignore")

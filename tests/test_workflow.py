@@ -863,8 +863,8 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             self.assertIn("RTX 5080", zh_readme)
             self.assertTrue((pkg_dir / "Install_VR_Mod.bat").is_file())
             self.assertTrue((pkg_dir / "Uninstall_VR_Mod.bat").is_file())
-            self.assertTrue((pkg_dir / "MANUAL_EN.md").is_file())
-            self.assertTrue((pkg_dir / "MANUAL_ZH.md").is_file())
+            self.assertTrue((pkg_dir / "README.txt").is_file())
+            self.assertTrue((pkg_dir / "使用说明.txt").is_file())
 
             # 2. Audit fails initially (missing screenshots & empty payload)
             aud_fail = _run_cli("release-audit", "sample-game", "--games-root", str(games_root))
@@ -929,8 +929,8 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             pkg_extracted = extracted / "sample-game-vrmod-v1.0.0"
             self.assertTrue((pkg_extracted / "Install_VR_Mod.bat").is_file())
             self.assertTrue((pkg_extracted / "Uninstall_VR_Mod.bat").is_file())
-            self.assertTrue((pkg_extracted / "MANUAL_EN.md").is_file())
-            self.assertTrue((pkg_extracted / "MANUAL_ZH.md").is_file())
+            self.assertTrue((pkg_extracted / "README.txt").is_file())
+            self.assertTrue((pkg_extracted / "使用说明.txt").is_file())
 
             # First install
             inst_proc = subprocess.run(
