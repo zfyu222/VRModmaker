@@ -9,6 +9,23 @@ them; a cockpit, external view or cursor-driven game need not use character loco
   a comfort option only if the game allows it. If
   the engine can't cope with room-scale walking, turn it off explicitly rather than letting the
   camera and body drift apart.
+- **Teleport must honor collisions and symmetric trigger volumes (`S_before - S_after`, NEVER name-allowlist `EXIT`):**
+  flat-screen games rely on trigger volumes for area culling/streaming (`SetActive(false)` on exterior
+  when entering a room, restored only on `OnTriggerExit`), dynamic music/reverb zones, NPC dialogue
+  zones, doorway switches, stair helpers, and story triggers. **Never** implement VR teleport as a
+  naive `controller.enabled = false; position = dest; controller.enabled = true;` warp that silently
+  skips `OnTriggerExit` — and **never** gate `EXIT` behind an audio-only name allowlist (leaving NPC
+  or area triggers stuck armed 180 m away!). Whenever teleporting:
+  1. Validate destination walkability and solid collision clearance (never clip through closed doors
+     or into walls/void).
+  2. Snapshot ALL overlapping trigger volumes before (`S_before`) and after (`S_after`) teleporting:
+     unconditionally emit **`Trigger Exit`** on every volume in **`S_before \ S_after`** (regardless
+     of category — audio, NPC dialogue, stair, or story triggers — skipping only mod-owned helpers or
+     volumes already reconciled by a dedicated volumetric containment reconciler), emit **`Trigger Enter`**
+     on safe newly entered volumes (`S_after \ S_before`), and bridge crossed doorway strips symmetrically.
+  3. **Interaction distance invariant:** Never allow synthetic VR input hooks (e.g., `GetMouseButtonDown`
+     dialogue advance) to fire on an NPC or interactable whose world distance exceeds its valid
+     interaction radius (e.g. `> 12 m`) — auto-disarm any stale distant dialogue state.
 - **Artificial turn, where needed:** snap turn on the right stick, 30° default, adjustable
   (e.g. 15-90°), once per push, rotating the rig around the head. Smooth turn as an option with
   adjustable speed. Decide separately what turns character facing; looking around need not

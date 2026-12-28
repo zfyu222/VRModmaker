@@ -272,6 +272,30 @@ player locomotion or custom VR UI **must** pass these four checks before human h
      camera ray (`scrimDist > txtDist`) rather than parented in local space (where negative/flipped
      `lossyScale` on game `TextMesh`es puts the scrim in front of the text or causes Z-fighting).
      Visually inspect a live NPC dialogue mirror capture.
+8. **Key progression-item 100% full-instance sweep, trigger-collider audit & tremor-jitter test.**
+   - Never assume every instance in a key progression collectible family (e.g., all 8 ticket pieces,
+     keycards, or quest switches — any critical family with `< 30` instances) shares the same collider
+     setup: some instances disable their solid `MeshCollider` and rely solely on an `isTrigger=True`
+     capsule (skipped by `QueryTriggerInteraction.Ignore`) or sit 5 mm flush against a counter.
+   - Audit and E2E-test **100% of instances** (zero sampling) for focus + first-press grab, AND inject
+     realistic **`±1.5°` hand squeeze-tremor jitter** into E2E grab scenarios so brittle 1-frame
+     rising-edge grabs fail immediately unless backed by a brief grip-intent / focus grace window
+     (`~0.15–0.22 s`).
+9. **Teleport `S_before \ S_after` exit-leak check, distance invariant & continuous cross-zone playthrough.**
+   - VR teleport MUST compute the physical trigger-volume set difference (`S_before \ S_after`) and
+     unconditionally emit `Trigger Exit` on **every** left trigger family (area-culling/streaming,
+     audio/reverb, NPC dialogue zones, stairs, doors — NEVER filter `EXIT` with an audio-only name
+     allowlist), backed by a **distance invariant guard** refusing synthetic input injection to any
+     NPC/interactable outside valid interaction range (e.g. `> 12 m`).
+   - **Exit-Leak Check**: For every trigger class in the scene (area culling, BGM/reverb, NPC dialogue,
+     switches), E2E must enter the volume, **teleport out**, and assert the exited FSM/audio/visibility
+     returned 100% to idle (no vanished exterior map, no stacked/overlapping BGM tracks, no remotely
+     armed NPCs).
+   - **Continuous Cross-Zone Playthrough**: Beyond isolated single-feature E2E cases, run at least
+     one continuous multi-zone traversal scenario (interact in Zone A → teleport into Zone B trigger →
+     teleport to Zone C and press interact → check from an overlook) asserting zero cross-zone state
+     leakage (exterior renderer count intact, zero remote dialogue misfire, clean single-zone BGM)
+     plus visually inspecting the overlook capture.
 
 ## Mandatory pre-QA design-compliance & code quality review gate
 
