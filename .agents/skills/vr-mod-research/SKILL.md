@@ -1,0 +1,175 @@
+---
+name: vr-mod-research
+description: Research pass before writing any VR mod code for a flat-screen PC game. Use when starting a VR mod, when asked to "add VR to [game]", or before choosing a runtime, stereo approach or interaction scope. Finds existing mods/frameworks and game capabilities, then records an evidence-based plan in RESEARCH.md.
+---
+
+# VR mod research
+
+> **VRModmaker Autonomous Mode (Default):** Complete `RESEARCH.md` before writing mod code, then
+> autonomously choose the strongest evidence-backed route (OpenXR default, best supported stereo
+> rung, existing framework if viable), log the decision in `DECISIONS.md`, and proceed directly to
+> `CONTROLS.md` and implementation without waiting for human sign-off. Pause only on hard blockers
+> (e.g., anti-cheat/DRM prohibition or missing target files).
+
+Don't write mod code during this pass. The output is `RESEARCH.md` with sources, and a
+recommendation the human can argue with.
+
+## 1. Search the web first
+
+- **Existing VR mods of this game.** The easiest mod is one someone has already made. Check mod
+  sites, Reddit, GitHub, Discord announcements.
+- **VR mods for other games on the same engine**, and the framework they share. Starting from a
+  proven core beats hand-rolling (e.g. REFramework-derived cores, UEVR for Unreal).
+- **Modding guides and tools for the game and engine.** How mods load (a `dxgi.dll` proxy, an ASI
+  loader, a mod manager), data paks, modders' test scenes or autostart flags, console commands.
+- **Official Chinese & community Chinese localization patch coexistence.** Check whether the game
+  includes official Chinese or has a Chinese localization patch installed (or maintained in the
+  user's GitHub repositories). Document how text and fonts are loaded:
+  - When a Chinese localization patch is used, the **VR Mod depends on and layers on top of the
+    localization patch** (install order: **Chinese patch first → VR Mod second**, never the reverse).
+  - Plan **single-build dual-edition compatibility** from Day 1: the VR Mod must run cleanly on
+    both the original English edition AND the Chinese edition (official Chinese or Chinese-patched),
+    auto-detecting the active language at runtime so all mod-added VR menus, prompts, tooltips, and
+    diegetic labels adapt automatically (with verified CJK font rendering).
+  - Never rely on brittle English-only display text matching to locate UI buttons, dialogue states,
+    or triggers that a localization patch will translate; prefer object paths, IDs, FSM state names,
+    or localization keys. Record both vanilla and patched binary SHA-256 digests if the patch
+    modifies the executable.
+- **Publisher support, anti-cheat and online play.** Find the publisher's current modding policy
+  and any documented modding modes, launch options or anti-cheat requirements. Summarize what
+  they say, with sources and dates, and flag unknowns. The user is responsible for checking what
+  the publisher supports and permits, and choosing the project's scope. Don't infer an
+  offline-only restriction simply because anti-cheat or online play exists; distinguish
+  technical feasibility from publisher permission.
+
+## 2. How the engine draws a frame
+
+- Graphics API (D3D11, D3D12, Vulkan): decides the swapchain and texture-sharing code.
+  - **D3D11 single-threaded device trap (critical for Unity 5.x & older DX11 engines):** Check
+    `ID3D11Device::GetCreationFlags()` during the earliest native probe. If the engine creates its
+    device with `D3D11_CREATE_DEVICE_SINGLETHREADED` (`0x1`), `QueryInterface(ID3D10Multithread)`
+    fails (`E_NOINTERFACE`) and binding that device to `xrCreateSession` will crash real OpenXR
+    runtimes (VDXR, SteamVR, Oculus) inside the GPU driver even though synchronous `xr-sim` passes.
+    Plan a **dedicated multithreaded `xrDevice` (`SINGLETHREADED=0`, `ID3D10Multithread::SetMultithreadProtected(TRUE)`)
+    on the same `IDXGIAdapter` + `IDXGIKeyedMutex` shared texture bridge** from Day 1, and cache
+    per-eye SRVs rather than recreating views every frame.
+- Where the camera, the projection matrix and the frame boundary live. Ghidra headless and
+  RenderDoc fill the gaps the web doesn't. Some games can't be captured by a frame debugger at
+  all (they stop presenting under it). Budget for a small frame logger in the mod's proxy:
+  per-draw shaders and constant buffers by name, plus the CPU address each upload was copied
+  from. Following a matrix back to its source address is a reliable way to find the camera.
+- Whether per-object matrices are built on the CPU. An engine that uploads a premultiplied
+  object-to-clip matrix per draw ignores a swapped view constant buffer, so a second eye needs
+  the place where the render thread builds those matrices from one view block, and its own
+  block per eye.
+- Every camera that renders a frame (child cameras for lighting masks, outlines, overlays) and
+  every field that shapes the picture: a separate field of view for first-person arms and held
+  items, near/far planes, offsets. Note which systems compute their own frustum from field of view
+  and aspect (shadows, backdrops) and which effects allocate screen-sized buffers; both decide how
+  the eyes can be rendered ([stereo faults](../vr-mod-test-harness/references/stereo-faults.md#every-camera-field-matches-the-eye)).
+- Whether the engine already has a second camera or multi-view path (picture-in-picture, split
+  screen, mirrors, scope rendering). This decides whether same-frame stereo is possible.
+- Available AA/upscaling paths, per-eye temporal state, visibility/culling and shadow caches.
+  Identify vendor SDK dependencies in frame IDs, capture and telemetry as well as image quality.
+  Plan a vendor-neutral baseline and the required graphics capabilities; separate feasibility
+  from tested hardware. Use the harness's
+  [rendering compatibility contract](../vr-mod-test-harness/references/rendering-compatibility.md).
+- Representative performance scenes and likely broad workarounds. Plan their A/B controls and
+  measurement before adopting them; a small test scene cannot qualify the real game's cost.
+
+## 3. Discover gameplay and integration capabilities
+
+- Inventory the game's actual contexts and actions from bindings, menus and modding APIs:
+  character movement, combat, tools, puzzles, vehicles, selection/UI, or others present.
+- Establish what a mod can control: camera, digital/analog input, aim/target, object transforms,
+  skeleton/IK, collision and gameplay state. Separate confirmed hooks from untested possibilities.
+- Record input semantics that matter: tap versus hold/release, analog ranges, timing, targeting
+  and context-dependent bindings. Don't assume melee, a humanoid body or a virtual pad exists.
+- Ask for the intended experience if unknown: camera support with existing controls, tracked
+  interaction, external/tabletop view, seated cockpit, or a mixture. Choose camera and input
+  independently; defer detailed mappings to `vr-controls-design`. In the same question, ask how
+  the HUD and menus should appear (a HUD layer, panels, hidden); don't default to a copy of the
+  whole flat screen.
+- Dump the game's binding map per context before proposing any mod-owned control, and name a
+  button as free only from that dump.
+
+## 4. Recommend, with evidence
+
+**Runtime.** Default to OpenXR: it can reach every headset, so the mod reaches more players. Each type
+of controller still needs its own bindings, and a headset without them gets a picture and no controls.
+Claim support only for the headsets and controllers someone has tried.
+OpenVR is SteamVR only. Its one advantage is Index skeletal finger tracking and SteamVR Input
+with little work, but OpenXR can get the fingers too, through `XR_EXT_hand_tracking` with the
+controller data source, at the cost of more work. Recommend OpenVR only when the human's headset
+or required input needs something OpenXR can't provide, and say what. Put the runtime behind a
+small backend interface either way.
+
+**Stereo rendering.** Rank for this game specifically:
+
+| Approach | Trade-off |
+|---|---|
+| Same-frame stereo | Both eyes from one head pose each frame. Best result; needs a multi-view or second-camera path |
+| Alternate-eye | One eye per game frame, so one stereo pair per two frames. Easy, but fast objects shift between eyes and temporal effects can smear |
+
+Don't default to alternate-eye because it's quicker to get running. If the game can do
+same-frame, time spent on alternate-eye is mostly wasted. If same-frame looks possible, recommend
+it and say what's needed.
+
+## 5. Plan a cheap first proof
+
+Write this into the plan; build it once the human has agreed. Before any headset work, the first
+experiment is on the flat screen: shift the camera by a known amount and check the scene moves by
+the predicted fraction of the screen width. That one test shows the camera hook is real before
+anything else is built on it.
+
+A `dxgi.dll` proxy can be called before the game's own code runs: Windows app-compat shims may
+call into dxgi during process start-up. Loading the real DLL there, or in `DllMain`, can crash
+or deadlock. Record such early calls and replay them after the first real factory call has
+loaded the system DLL. Test the proxy with the game's real compatibility settings, not only a
+clean process.
+
+Engines with a managed scripting layer and a plugin loader (for example a Harmony-style patcher
+over an ahead-of-time compiled runtime such as IL2CPP) have their own traps. Prove each in a
+throwaway build before designing around it:
+
+- Injecting new classes into the runtime can crash; prefer plain objects and callbacks.
+- Patching a method with a non-blittable `out` struct parameter can crash at call time.
+- A method the compiler inlined never fires its patch, with no error. Confirm each patch fires
+  with a call counter before trusting it.
+- For a per-frame tick, a postfix on a parameterless engine update method the game already runs is
+  the robust choice.
+- Patches inside the render pipeline can damage the picture for every camera; check the flat view
+  after adding one ([stereo faults](../vr-mod-test-harness/references/stereo-faults.md#stereo-side-effects)).
+- **Unity `Camera.main`, `SendMouseEvents`, & original eye-height traps:** When disabling
+  `mainCam.enabled = false` for manual same-frame `Camera.Render()`:
+  1. Unity's `Camera.main` returns `null` (silently breaking head-relative locomotion, Recentre,
+     and Post-FX toggles!). Cache the live active VR `Camera` reference instead.
+  2. Unity's built-in `SendMouseEvents` (`OnMouseOver`, `OnMouseEnter`, `OnMouseDown`, and
+     PlayMaker `MOUSE OVER` / `MOUSE DOWN` triggers) **stops firing completely**, silently
+     breaking any NPC dialogue or prop that relies on mouse hover/click! Audit all FSMs/scripts for
+     `OnMouse*`/`MOUSE OVER` triggers during research and bridge them explicitly via VR gaze/pointer
+     raycast + proximity.
+  3. Record the original `Main Camera.transform.localPosition.y` **before** overriding transforms so
+     standing VR height matches the original game rather than stacking a hardcoded `1.60 m` on top
+     of a mid-body capsule root.
+- Release players may lack profiler markers and ignore per-camera render-setting overrides that
+  read back as set. Toggle a feature at its source and check the image changed.
+
+## Output
+
+Write `RESEARCH.md` with sources for every claim:
+
+1. Existing mods and frameworks found, and whether to build on one.
+2. How mods load, the graphics API, and publisher guidance on modding, anti-cheat and online play:
+   dated sources, unresolved questions and the user's chosen scope.
+3. Where the camera, projection and frame boundary live (or how you'll find them).
+4. Runtime recommendation and stereo approach, ranked with evidence.
+5. Gameplay contexts, available integration/observation hooks, unknowns and feasible interaction
+   scope. Include the evidence needed to distinguish a requested action from its game outcome.
+6. The first flat-screen experiment.
+7. Rendering baseline, capability requirements and the planned performance comparisons. Start the
+   rendering sections of `STATUS.md` with them, every combination untested.
+
+Then fill in what you learnt in `AGENTS.md`'s brackets, add a `STATUS.md` entry, and ask the human
+which headset and input they care about if it's still unknown. Wait for them to agree the plan
+before writing mod code.

@@ -1,0 +1,101 @@
+{
+  "external_tools_root": "D:\\StaticHanHua\\Tools",
+  "tools": {
+    "rea": {
+      "category": "native-re",
+      "engines": ["all", "native", "unity-il2cpp"],
+      "description": "REA 6.4.0 + Ghidra 12.1.4 native binary and IL2CPP analysis (CLI & MCP)",
+      "cli_script": "REA\\rea.ps1",
+      "node": "REA\\runtime\\node-v24.21.0-win-x64\\node.exe",
+      "entry": "REA\\node_modules\\rea-agents\\scripts\\rea.mjs",
+      "ghidra_dir": "Ghidra\\ghidra_12.1.4_PUBLIC",
+      "java_home": "Java\\jdk-21.0.12.1+1"
+    },
+    "ghidra-headless": {
+      "category": "native-re",
+      "engines": ["all", "native", "unity-il2cpp"],
+      "description": "Ghidra 12.1.4 headless analyzer",
+      "path": "Ghidra\\ghidra_12.1.4_PUBLIC\\support\\analyzeHeadless.bat"
+    },
+    "minhook": {
+      "category": "native-hook",
+      "engines": ["all", "native"],
+      "description": "MinHook x86/x64 API hooking library source",
+      "path": "native\\MinHook\\CMakeLists.txt",
+      "root": "native\\MinHook"
+    },
+    "dnspy": {
+      "category": "unity-re",
+      "engines": ["unity-mono", "dotnet"],
+      "description": "dnSpy Console decompiler for managed .NET / Unity Mono assemblies",
+      "path": "dnSpy-net-win64\\dnSpy.Console.exe"
+    },
+    "assetripper": {
+      "category": "unity-re",
+      "engines": ["unity-mono", "unity-il2cpp"],
+      "description": "AssetRipper-CLI Unity asset exporter",
+      "path": "AssetRipper-CLI\\artifacts\\bin\\AssetRipper.Tools.ExportRunner\\Release\\net10.0\\AssetRipper.Tools.ExportRunner.exe"
+    },
+    "uabea": {
+      "category": "unity-re",
+      "engines": ["unity-mono", "unity-il2cpp"],
+      "description": "UABEAvalonia Unity AssetBundle/assets extractor",
+      "path": "UABEA\\UABEAvalonia\\bin\\Release\\net8.0\\UABEAvalonia.exe"
+    },
+    "bepinex": {
+      "category": "unity-loader",
+      "engines": ["unity-mono", "unity-il2cpp"],
+      "description": "BepInEx + Harmony/MonoMod loader libraries for Unity",
+      "path": "BepInEx\\bin\\NET.CoreCLR\\net6.0\\BepInEx.Core.dll",
+      "root": "BepInEx"
+    },
+    "umodel": {
+      "category": "unreal-re",
+      "engines": ["unreal"],
+      "description": "UE Viewer (umodel_64) for Unreal meshes, skeletons, sockets, and packages",
+      "path": "umodel\\umodel_64.exe"
+    },
+    "repak": {
+      "category": "unreal-re",
+      "engines": ["unreal"],
+      "description": "Unreal .pak unpacker/packer CLI",
+      "path": "repak\\repak.exe"
+    },
+    "unreal-assets": {
+      "category": "unreal-re",
+      "engines": ["unreal"],
+      "description": "UnrealAssetProbe (UAssetAPI) for inspecting .uasset JSON",
+      "path": "unreal_assets\\bin\\Debug\\net10.0\\UnrealAssetProbe.exe"
+    },
+    "gdre": {
+      "category": "godot-re",
+      "engines": ["godot"],
+      "description": "GDRETools v2.6.4 for Godot .pck unpacking and script decompilation",
+      "path": "GDRETools\\v2.6.4\\gdre_tools.exe"
+    },
+    "quickbms": {
+      "category": "archive",
+      "engines": ["all", "custom"],
+      "description": "QuickBMS generic game archive extractor",
+      "path": "QuickBMS\\quickbms.exe"
+    },
+    "xdelta3": {
+      "category": "patch",
+      "engines": ["all"],
+      "description": "xdelta3 binary diff/patch utility",
+      "path": "xdelta3\\v3.2.2\\xdelta3-3.2.2-windows-x86_64\\xdelta3.exe"
+    },
+    "hdiffz": {
+      "category": "patch",
+      "engines": ["all"],
+      "description": "HDiffPatch diff generator",
+      "path": "HDiffPatch\\windows64\\hdiffz.exe"
+    },
+    "hpatchz": {
+      "category": "patch",
+      "engines": ["all"],
+      "description": "HDiffPatch patch applier",
+      "path": "HDiffPatch\\windows64\\hpatchz.exe"
+    }
+  }
+}

@@ -1,0 +1,572 @@
+#!/usr/bin/env python3
+"""VRModmaker pure-CLI workflow orchestrator (zero UI, zero voice)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from vrmod_lib.controls_check import evaluate_controls_log, format_controls_report
+from vrmod_lib.gamma_check import evaluate_gamma_parity, format_gamma_report
+from vrmod_lib.graphics_check import evaluate_bridge_log, format_graphics_report
+from vrmod_lib.paths import DEFAULT_GAMES_DIR
+from vrmod_lib.pe_detect import detect_game, format_detect_markdown
+from vrmod_lib.playbook import format_lookup_text, lookup_playbook
+from vrmod_lib.release import (
+    DEFAULT_TESTED_CONNECTION,
+    DEFAULT_TESTED_GPU,
+    DEFAULT_TESTED_HEADSET,
+    audit_release,
+    format_release_audit_report,
+    init_release,
+    pack_release,
+    publish_release,
+)
+from vrmod_lib.runner import (
+    HARNESS_TOOLS,
+    run_doctor,
+    run_under_xrsim,
+    run_verify_stereo,
+    run_verify_xr,
+)
+from vrmod_lib.scaffold import init_game, list_game_statuses
+from vrmod_lib.scene_audit_check import evaluate_scene_audit, format_scene_audit_report
+from vrmod_lib.toolbox import check_rea_doctor, format_toolbox_text, inspect_toolbox, run_rea
+
+
+def _cmd_doctor(_args: argparse.Namespace) -> int:
+    return run_doctor()
+
+
+def _cmd_detect(args: argparse.Namespace) -> int:
+    exe_override = Path(args.exe) if args.exe else None
+    result = detect_game(Path(args.path), exe_override=exe_override)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"# Static Detection: {result['game_dir']}")
+        print(format_detect_markdown(result))
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    game_dir = Path(args.game_dir) if args.game_dir else None
+    exe = Path(args.exe) if args.exe else None
+    games_root = Path(args.games_root) if args.games_root else DEFAULT_GAMES_DIR
+    created = init_game(
+        slug=args.slug,
+        name=args.name,
+        game_dir=game_dir,
+        exe=exe,
+        games_root=games_root,
+        force=args.force,
+    )
+    print(f"Initialized game workspace: {created}")
+    return 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    games_root = Path(args.games_root) if args.games_root else DEFAULT_GAMES_DIR
+    statuses = list_game_statuses(games_root=games_root, slug=args.slug)
+    if not statuses:
+        print(f"No game workspaces found under {games_root.resolve()}")
+        return 0
+    for s in statuses:
+        print(
+            f"[{s['slug']}] updated={s['updated']} | stage={s['stage']} | "
+            f"engine={s['engine_info']} | route={s['route']} | "
+            f"runtime={s['runtime']} | stereo={s['stereo']} | bugs={s['open_bugs']}"
+        )
+        print(f"  next: {s['next_action']}")
+    return 0
+
+
+def _cmd_lookup(args: argparse.Namespace) -> int:
+    if not any((args.symptom, args.pattern, args.engine, args.api, args.guide, args.controls)):
+        sys.stderr.write(
+            "ERROR: Provide at least one of --symptom, --pattern, --engine, --api, --guide, or --controls.\n"
+        )
+        return 2
+    res = lookup_playbook(
+        symptom=args.symptom,
+        pattern=args.pattern,
+        engine=args.engine,
+        api=args.api,
+        guide=args.guide,
+        controls=args.controls,
+        limit=args.limit,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(format_lookup_text(res))
+    return 0
+
+
+def _cmd_verify_stereo(args: argparse.Namespace) -> int:
+    extra = list(args.args)
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    return run_verify_stereo(args.tool, extra)
+
+
+def _cmd_verify_xr(args: argparse.Namespace) -> int:
+    extra = list(args.extra)
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    return run_verify_xr(Path(args.trace), expect_runtime=args.expect_runtime, extra_args=extra)
+
+
+def _cmd_verify_graphics(args: argparse.Namespace) -> int:
+    strict = bool(args.strict_real_runtime)
+    report = evaluate_bridge_log(
+        Path(args.log),
+        require_api=args.require_api,
+        require_debug_layer=args.require_debug_layer,
+        require_concurrency_probe=args.require_concurrency_probe or strict,
+        require_srgb_parity=args.require_srgb_parity or strict,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_graphics_report(report))
+    return int(report["exit_code"])
+
+
+def _cmd_verify_controls(args: argparse.Namespace) -> int:
+    report = evaluate_controls_log(
+        Path(args.log),
+        min_walk_dot=args.min_walk_dot,
+        max_height_err=args.max_height_err,
+        min_heading_spread_deg=args.min_heading_spread,
+        require_turned_heading=not args.no_require_turned_heading,
+        require_offcenter_turn=args.require_offcenter_turn,
+        handedness_swap_sticks=args.swap_sticks,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_controls_report(report))
+    return int(report["exit_code"])
+
+
+def _cmd_verify_scene_audit(args: argparse.Namespace) -> int:
+    e2e_path = Path(args.e2e) if args.e2e else None
+    report = evaluate_scene_audit(
+        Path(args.audit),
+        e2e_path=e2e_path,
+        max_unproxied_pivot_m=args.max_unproxied_pivot,
+        require_visual_captures=args.require_visual_captures,
+        require_6dof_decoupling=args.require_6dof_decoupling,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_scene_audit_report(report))
+    return int(report["exit_code"])
+
+
+def _cmd_verify_gamma(args: argparse.Namespace) -> int:
+    report = evaluate_gamma_parity(
+        Path(args.vr_image),
+        Path(args.ref_image),
+        crop_fraction=args.crop,
+        min_gamma_eff=args.min_gamma_eff,
+        max_gamma_eff=args.max_gamma_eff,
+        max_shadow_lift=args.max_shadow_lift,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_gamma_report(report))
+    return int(report["exit_code"])
+
+
+def _cmd_run_xrsim(args: argparse.Namespace) -> int:
+    app_args = list(args.app_args)
+    if app_args and app_args[0] == "--":
+        app_args = app_args[1:]
+    out_dir = Path(args.out) if args.out else None
+    return run_under_xrsim(
+        exe=Path(args.exe),
+        app_args=app_args,
+        arch=args.arch,
+        tape=args.tape,
+        out_dir=out_dir,
+        expect_runtime=args.expect_runtime,
+        timeout_sec=args.timeout,
+        max_frames=args.max_frames,
+        capture_frames=args.capture_frames,
+        run_check=not args.no_check,
+    )
+
+
+def _cmd_tools(args: argparse.Namespace) -> int:
+    info = inspect_toolbox()
+    rea_check: dict[str, object] | None = None
+    rc = 0
+    if args.check_rea:
+        ok, summary = check_rea_doctor()
+        rea_check = {"healthy": ok, "summary": summary}
+        info["rea_doctor"] = rea_check
+        if not ok:
+            rc = 1
+    if args.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(format_toolbox_text(info))
+        if rea_check is not None:
+            tag = "[PASS]" if rea_check["healthy"] else "[FAIL]"
+            print(f"\n{tag} REA Ghidra doctor: {rea_check['summary']}")
+    return rc
+
+
+def _cmd_rea(args: argparse.Namespace) -> int:
+    rea_args = list(args.rea_args)
+    if rea_args and rea_args[0] == "--":
+        rea_args = rea_args[1:]
+    return run_rea(rea_args)
+
+
+def _resolve_release_dir(slug: str, games_root: str | None, release_dir: str | None) -> Path:
+    if release_dir:
+        return Path(release_dir)
+    root = Path(games_root) if games_root else DEFAULT_GAMES_DIR
+    return root / slug / "release"
+
+
+def _cmd_release_init(args: argparse.Namespace) -> int:
+    games_root = Path(args.games_root) if args.games_root else DEFAULT_GAMES_DIR
+    rel_dir = Path(args.release_dir) if args.release_dir else None
+    info = init_release(
+        slug=args.slug,
+        version=args.version,
+        games_root=games_root,
+        game_name=args.name,
+        repo_name=args.repo_name,
+        github_owner=args.owner,
+        platform=args.platform,
+        game_version=args.game_version,
+        official_store_url=args.store_url,
+        expected_exe=args.exe_name,
+        expected_exe_sha256=args.exe_sha256,
+        steam_folder_name=args.steam_folder,
+        tested_gpu=args.tested_gpu,
+        tested_headset=args.tested_headset,
+        tested_connection=args.tested_connection,
+        zh_patch_name=args.zh_patch_name,
+        zh_patch_url=args.zh_patch_url,
+        zh_patch_exe_sha256s=args.zh_patch_exe_sha256,
+        auto_find_zh_patch=args.find_zh_patch,
+        release_dir=rel_dir,
+        force=args.force,
+    )
+    if args.json:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+    else:
+        print(f"Initialized release staging: {info['release_dir']}")
+        print(f"  GitHub repo name : {info['repo_name']} (v{info['mod_version']})")
+        print(f"  Public repo tree : {info['repo_dir']}")
+        print(f"  Player zip tree  : {info['package_dir']}")
+        print(f"  Manual gate file : {info['permission_file']} (Status: PENDING)")
+        cp = info.get("chinese_patch") or {}
+        if cp.get("supported"):
+            print(f"  Chinese patch    : {cp.get('name')} ({cp.get('url')})")
+    return 0
+
+
+def _cmd_release_audit(args: argparse.Namespace) -> int:
+    rel_dir = _resolve_release_dir(args.slug, args.games_root, args.release_dir)
+    report = audit_release(rel_dir, require_permission=args.require_permission)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        print(format_release_audit_report(report))
+    return int(report["exit_code"])
+
+
+def _cmd_release_pack(args: argparse.Namespace) -> int:
+    rel_dir = _resolve_release_dir(args.slug, args.games_root, args.release_dir)
+    out_dir = Path(args.out) if args.out else None
+    res = pack_release(rel_dir, out_dir=out_dir, skip_audit=args.skip_audit)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"Packed player release archive: {res['zip_path']}")
+        print(f"  SHA-256 : {res['sha256']} ({res['sha256_path']})")
+        print(f"  Files   : {res['file_count']} ({res['size_bytes']} bytes)")
+    return 0
+
+
+def _cmd_release_publish(args: argparse.Namespace) -> int:
+    rel_dir = _resolve_release_dir(args.slug, args.games_root, args.release_dir)
+    res = publish_release(
+        rel_dir,
+        owner=args.owner,
+        visibility=args.visibility,
+        confirm_human_approved=args.confirm_human_approved,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif res.get("dry_run"):
+        print(f"[DRY-RUN] Ready to publish {res['full_repo']} ({res['visibility']}) tag {res['tag']}:")
+        for idx, step in enumerate(res["planned_steps"], start=1):
+            print(f"  {idx}. {step}")
+    else:
+        print(f"Published {res['full_repo']} {res['tag']}!")
+        print(f"  Repo URL    : {res['repo_url']}")
+        print(f"  Release URL : {res['release_url']}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="vrmod.py",
+        description="Game-agnostic, zero-UI, zero-voice AI VR modding workflow CLI.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_doc = sub.add_parser("doctor", help="Check environment, vendor repos, skills, and native builds.")
+    p_doc.set_defaults(func=_cmd_doctor)
+
+    p_det = sub.add_parser("detect", help="Detect PE arch, SHA-256, engine, API, anti-cheat, and route.")
+    p_det.add_argument("path", help="Game directory or executable path.")
+    p_det.add_argument("--exe", help="Explicit primary executable override.")
+    p_det.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_det.set_defaults(func=_cmd_detect)
+
+    p_init = sub.add_parser("init", help="Scaffold a per-game workspace under games/<slug>/.")
+    p_init.add_argument("slug", help="Lowercase slug (e.g. my-game).")
+    p_init.add_argument("--name", required=True, help="Human-readable game name.")
+    p_init.add_argument("--game-dir", help="Optional game directory for automatic detection.")
+    p_init.add_argument("--exe", help="Optional executable path for automatic detection.")
+    p_init.add_argument("--games-root", help="Override games root directory.")
+    p_init.add_argument("--force", action="store_true", help="Overwrite template docs if present.")
+    p_init.set_defaults(func=_cmd_init)
+
+    p_stat = sub.add_parser("status", help="Show compact status summary for initialized games.")
+    p_stat.add_argument("slug", nargs="?", help="Optional single game slug.")
+    p_stat.add_argument("--games-root", help="Override games root directory.")
+    p_stat.set_defaults(func=_cmd_status)
+
+    p_lk = sub.add_parser("lookup", help="Compact targeted lookup across playbook, vrframework guides, and controls docs.")
+    p_lk.add_argument("--symptom", help="Search playbook failure-atlas.md and symptom-index.md.")
+    p_lk.add_argument("--pattern", help="Search playbook pattern-catalog.md by ID or keyword.")
+    p_lk.add_argument("--engine", help="Query playbook prior_art.py by engine.")
+    p_lk.add_argument("--api", help="Query playbook prior_art.py by graphics API.")
+    p_lk.add_argument("--guide", help="Search vendor/vrframework/guides/ for engine-hooking architecture.")
+    p_lk.add_argument("--controls", help="Search .agents/skills/vr-controls-design/ for interaction and comfort patterns.")
+    p_lk.add_argument("--limit", type=int, default=15, help="Max matches per section (default 15).")
+    p_lk.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_lk.set_defaults(func=_cmd_lookup)
+
+    p_st = sub.add_parser("verify-stereo", help="Run a vr-mod-test-harness script and forward verdict exit code.")
+    p_st.add_argument("tool", choices=HARNESS_TOOLS, help="Harness script name.")
+    p_st.add_argument("args", nargs=argparse.REMAINDER, help="Arguments passed verbatim to the harness script.")
+    p_st.set_defaults(func=_cmd_verify_stereo)
+
+    p_xr = sub.add_parser("verify-xr", help="Validate an xr-tape .ndjson trace via xrtape_check.py.")
+    p_xr.add_argument("trace", help="Path to .ndjson trace file.")
+    p_xr.add_argument("--expect-runtime", help="Expected OpenXR runtime name (e.g. xr-sim).")
+    p_xr.add_argument("extra", nargs=argparse.REMAINDER, help="Extra arguments passed to xrtape_check.py.")
+    p_xr.set_defaults(func=_cmd_verify_xr)
+
+    p_gfx = sub.add_parser(
+        "verify-graphics",
+        help="Verify real-runtime D3D11/OpenXR device & thread-safety contracts from a bridge log.",
+    )
+    p_gfx.add_argument("log", help="Path to native OpenXR bridge log (e.g. xr_bridge.log).")
+    p_gfx.add_argument(
+        "--require-api",
+        choices=("auto", "d3d11", "d3d12", "vulkan"),
+        default="auto",
+        help="Graphics API contract to enforce (default: auto).",
+    )
+    p_gfx.add_argument(
+        "--require-debug-layer",
+        action="store_true",
+        help="Require D3D11 Debug Layer activation with 0 ERROR/CORRUPTION messages.",
+    )
+    p_gfx.add_argument(
+        "--require-concurrency-probe",
+        action="store_true",
+        help="Require test-mode OpenXR concurrency probe activation and clean pass.",
+    )
+    p_gfx.add_argument(
+        "--require-srgb-parity",
+        action="store_true",
+        help="Require logged Blitter SRV/RTV format pairing proving sRGB parity (catches TYPELESS double-gamma).",
+    )
+    p_gfx.add_argument(
+        "--strict-real-runtime",
+        action="store_true",
+        help="Shortcut enabling --require-srgb-parity and --require-concurrency-probe for final QA gates.",
+    )
+    p_gfx.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_gfx.set_defaults(func=_cmd_verify_graphics)
+
+    p_ctl = sub.add_parser(
+        "verify-controls",
+        help="Verify multi-heading walk vector alignment, standing eye-height baseline, and turning from controls.jsonl.",
+    )
+    p_ctl.add_argument("log", help="Path to controls.jsonl.")
+    p_ctl.add_argument("--min-walk-dot", type=float, default=0.90, help="Min cosine alignment between displacement and expected walk dir (default 0.90).")
+    p_ctl.add_argument("--max-height-err", type=float, default=0.15, help="Max |cam_y - orig_cam_y| standing eye-height error in meters (default 0.15).")
+    p_ctl.add_argument("--min-heading-spread", type=float, default=45.0, help="Min heading spread (deg) across walk samples (default 45).")
+    p_ctl.add_argument("--no-require-turned-heading", action="store_true", help="Do not fail if walking was only tested at one heading.")
+    p_ctl.add_argument("--require-offcenter-turn", action="store_true", help="Fail if stationary turns were only tested near roomscale origin (hmd_xz < 0.15m).")
+    p_ctl.add_argument("--swap-sticks", action="store_true", help="Treat stick_r as movement and stick_l as turn.")
+    p_ctl.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_ctl.set_defaults(func=_cmd_verify_controls)
+
+    p_sa = sub.add_parser(
+        "verify-scene-audit",
+        help="Verify full-scene asset sweep, trigger-mechanism coverage, hand symmetry, body-zone priority, and visual captures.",
+    )
+    p_sa.add_argument("audit", help="Path to scene_audit.json produced by QA.")
+    p_sa.add_argument("--e2e", help="Optional path to e2e_results.json to verify 0 failed E2E assertions.")
+    p_sa.add_argument("--max-unproxied-pivot", type=float, default=0.25, help="Max pivot offset (m) allowed without a visual proxy (default 0.25).")
+    p_sa.add_argument("--require-visual-captures", action="store_true", help="Fail if 'visual_captures' checklist is missing.")
+    p_sa.add_argument(
+        "--require-6dof-decoupling",
+        action="store_true",
+        help="Fail unless true 6-DOF hand-held weapon transform & decoupled hand-ray firing (zero fake stick-aim / camera yank) are proven.",
+    )
+    p_sa.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_sa.set_defaults(func=_cmd_verify_scene_audit)
+
+    p_gam = sub.add_parser(
+        "verify-gamma",
+        help="Verify VR eye image vs flat-screen reference luminance/gamma parity (catches double-gamma dark banding).",
+    )
+    p_gam.add_argument("vr_image", help="Path to VR eye capture PNG/JPG.")
+    p_gam.add_argument("ref_image", help="Path to matched flat-screen/desktop reference PNG/JPG.")
+    p_gam.add_argument("--crop", type=float, default=0.70, help="Central FOV crop fraction (default 0.70).")
+    p_gam.add_argument("--min-gamma-eff", type=float, default=0.72, help="Min effective gamma before failing double-gamma (default 0.72).")
+    p_gam.add_argument("--max-gamma-eff", type=float, default=1.45, help="Max effective gamma before failing crushed blacks (default 1.45).")
+    p_gam.add_argument("--max-shadow-lift", type=float, default=1.90, help="Max p15 dark shadow lift ratio vs reference (default 1.90).")
+    p_gam.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_gam.set_defaults(func=_cmd_verify_gamma)
+
+    p_run = sub.add_parser("run-xrsim", help="Run an OpenXR executable under process-scoped xr-sim (and optional xr-tape).")
+    p_run.add_argument("--exe", required=True, help="Target OpenXR executable path.")
+    p_run.add_argument("--arch", choices=("auto", "x64", "x86"), default="auto", help="Target architecture.")
+    p_run.add_argument("--tape", action="store_true", help="Attach xr-tape API layer with silent-failure guards.")
+    p_run.add_argument("--out", help="Output root directory for xrsim/ and xrtape/ artifacts.")
+    p_run.add_argument("--timeout", type=int, default=180, help="Timeout in seconds (default 180).")
+    p_run.add_argument("--max-frames", type=int, default=0, help="Optional XRTAPE_MAX_FRAMES.")
+    p_run.add_argument("--capture-frames", type=int, default=0, help="Optional XRTAPE_CAPTURE_FRAMES.")
+    p_run.add_argument("--no-check", action="store_true", help="Skip automatic xrtape_check.py run.")
+    p_run.add_argument("--expect-runtime", default="xr-sim", help="Expected runtime for xrtape_check.py.")
+    p_run.add_argument("app_args", nargs=argparse.REMAINDER, help="Optional args after '--' forwarded to the exe.")
+    p_run.set_defaults(func=_cmd_run_xrsim)
+
+    p_tools = sub.add_parser("tools", help="List configured external RE tools (from tools.json).")
+    p_tools.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_tools.add_argument("--check-rea", action="store_true", help="Also run REA Ghidra health check.")
+    p_tools.set_defaults(func=_cmd_tools)
+
+    p_rea = sub.add_parser("rea", help="Run REA + Ghidra CLI with Windows NTFS path guards.")
+    p_rea.add_argument("rea_args", nargs=argparse.REMAINDER, help="Arguments forwarded to REA CLI.")
+    p_rea.set_defaults(func=_cmd_rea)
+
+    p_ri = sub.add_parser(
+        "release-init",
+        help="Scaffold manual-gate GitHub release staging (bilingual READMEs, one-click installer/uninstaller, bilingual manuals).",
+    )
+    p_ri.add_argument("slug", help="Game workspace slug (under games/<slug>/).")
+    p_ri.add_argument("--version", required=True, help="Release semantic version (e.g. 1.0.0).")
+    p_ri.add_argument("--name", help="Human-readable English game name (auto-read from TARGET_PROFILE.md if omitted).")
+    p_ri.add_argument("--repo-name", help="Override GitHub repo name (must end with '-vrmod').")
+    p_ri.add_argument("--owner", default="<your-github-username>", help="GitHub username or org.")
+    p_ri.add_argument("--platform", default="Steam (PC)", help="Supported store platform (default: Steam (PC)).")
+    p_ri.add_argument("--game-version", default="TBD (record tested game build/version)", help="Supported game version/build string.")
+    p_ri.add_argument("--store-url", default="https://store.steampowered.com/", help="Official game store URL.")
+    p_ri.add_argument("--exe-name", help="Primary game executable filename (auto-read from TARGET_PROFILE.md if omitted).")
+    p_ri.add_argument("--exe-sha256", help="Pinned vanilla game executable SHA-256.")
+    p_ri.add_argument("--steam-folder", help="Steam steamapps/common folder name for installer auto-detection.")
+    p_ri.add_argument("--tested-gpu", default=DEFAULT_TESTED_GPU, help="Tested GPU label.")
+    p_ri.add_argument("--tested-headset", default=DEFAULT_TESTED_HEADSET, help="Tested VR headset label.")
+    p_ri.add_argument("--tested-connection", default=DEFAULT_TESTED_CONNECTION, help="Tested PCVR streaming/runtime label.")
+    p_ri.add_argument("--zh-patch-name", help="Compatible Chinese localization patch name (if game lacks official Chinese).")
+    p_ri.add_argument("--zh-patch-url", help="Download URL for compatible Chinese patch (prefer author's GitHub repo URL).")
+    p_ri.add_argument(
+        "--zh-patch-exe-sha256",
+        action="append",
+        help="Optional extra EXE SHA-256 accepted by installer when a Chinese patch modifies the EXE (repeatable).",
+    )
+    p_ri.add_argument(
+        "--find-zh-patch",
+        action="store_true",
+        help="Auto-search the GitHub owner's repositories via 'gh' CLI for a matching Chinese localization patch repo.",
+    )
+    p_ri.add_argument("--games-root", help="Override games root directory.")
+    p_ri.add_argument("--release-dir", help="Override release staging output directory.")
+    p_ri.add_argument("--force", action="store_true", help="Overwrite existing release staging files.")
+    p_ri.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_ri.set_defaults(func=_cmd_release_init)
+
+    p_ra = sub.add_parser(
+        "release-audit",
+        help="Audit release staging: <name>-vrmod naming, EN+ZH README purity, screenshots, one-click zip scripts, and zero leaks.",
+    )
+    p_ra.add_argument("slug", help="Game workspace slug.")
+    p_ra.add_argument("--games-root", help="Override games root directory.")
+    p_ra.add_argument("--release-dir", help="Override release staging directory.")
+    p_ra.add_argument(
+        "--require-permission",
+        action="store_true",
+        help="Fail closed if RELEASE_PERMISSION.md is not APPROVED by the human.",
+    )
+    p_ra.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_ra.set_defaults(func=_cmd_release_audit)
+
+    p_rp = sub.add_parser(
+        "release-pack",
+        help="Audit and build the player-ready <english-name>-vrmod-v<version>.zip + .sha256 archive.",
+    )
+    p_rp.add_argument("slug", help="Game workspace slug.")
+    p_rp.add_argument("--games-root", help="Override games root directory.")
+    p_rp.add_argument("--release-dir", help="Override release staging directory.")
+    p_rp.add_argument("--out", help="Override output dist directory.")
+    p_rp.add_argument("--skip-audit", action="store_true", help="Skip pre-pack audit (not recommended).")
+    p_rp.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_rp.set_defaults(func=_cmd_release_pack)
+
+    p_rpub = sub.add_parser(
+        "release-publish",
+        help="MANUAL-GATE ONLY: publish audited <english-name>-vrmod repo and tested zip release to GitHub via gh CLI.",
+    )
+    p_rpub.add_argument("slug", help="Game workspace slug.")
+    p_rpub.add_argument("--owner", help="GitHub username or org (defaults to RELEASE_PERMISSION.md or gh auth user).")
+    p_rpub.add_argument("--visibility", choices=("public", "private"), help="GitHub repo visibility (default from RELEASE_PERMISSION.md).")
+    p_rpub.add_argument("--games-root", help="Override games root directory.")
+    p_rpub.add_argument("--release-dir", help="Override release staging directory.")
+    p_rpub.add_argument(
+        "--confirm-human-approved",
+        action="store_true",
+        help="Required confirmation flag: ONLY pass after the human explicitly confirms the mod is ready to publish.",
+    )
+    p_rpub.add_argument("--dry-run", action="store_true", help="Validate gates and print planned GitHub publish steps without pushing.")
+    p_rpub.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_rpub.set_defaults(func=_cmd_release_publish)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (FileNotFoundError, FileExistsError, ValueError, RuntimeError) as exc:
+        sys.stderr.write(f"ERROR: {exc}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,55 @@
+# Python and virtual environments
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Build artifacts
+build/
+out/
+
+# Vendored upstream repositories (managed via scripts/setup_deps.ps1)
+vendor/
+
+# Per-game workspaces (managed locally; never commit specific game mod projects to the framework repo)
+games/
+
+# Per-game runtime captures, traces, logs, release staging, and scratch output
+runs/
+games/*/runs/
+games/*/release/
+*.rgb
+*.times
+*.ppm
+*.preview.png
+*.jsonl
+*.ndjson
+*.log
+# Keep small regression fixtures checked into tests/
+!tests/**/*.jsonl
+!tests/**/*.log
+
+# Crash and memory dumps
+*.dmp
+*.mdmp
+
+# Decompiler and disassembler projects/outputs (never commit game code)
+*.gpr
+*.rep/
+*.idb
+*.i64
+*.id0
+*.id1
+*.nam
+*.til
+ghidra/
+decompiled/
+signatures/
+
+# Copied game files
+*.pak
+*.exe.bak
+
+# Local machine overrides for external RE tool paths
+tools.local.json

@@ -1,0 +1,1180 @@
+"""End-to-end verification suite for the VRModmaker workflow."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import struct
+import subprocess
+import tempfile
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+VENV_PYTHON = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
+VRMOD_CLI = REPO_ROOT / "vrmod.py"
+SKILLS_DIR = REPO_ROOT / ".agents" / "skills"
+CLAUDE_SKILLS_DIR = REPO_ROOT / ".claude" / "skills"
+
+EXPECTED_SKILLS = (
+    "vr-mod-research",
+    "vr-game-design",
+    "vr-controls-design",
+    "vr-mod-test-harness",
+    "vr-feedback-loop",
+    "vr-mod-game-patches",
+    "vr-mod-release",
+    "vr-playbook-lookup",
+)
+
+COPIED_UPSTREAM_SKILLS = (
+    "vr-mod-research",
+    "vr-controls-design",
+    "vr-mod-test-harness",
+    "vr-mod-game-patches",
+    "vr-mod-release",
+)
+
+_MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]+)?\)")
+
+
+def _make_minimal_pe(path: Path, machine: int, extra_ascii: bytes = b"") -> str:
+    """Create a tiny valid MZ/PE file with the requested COFF machine type."""
+    buf = bytearray(0x200)
+    buf[0:2] = b"MZ"
+    struct.pack_into("<I", buf, 0x3C, 0x80)
+    buf[0x80:0x84] = b"PE\x00\x00"
+    struct.pack_into("<H", buf, 0x84, machine)
+    data = bytes(buf) + extra_ascii
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
+
+
+def _dir_snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix.lower() not in {".pyc", ".pyo"}
+    }
+
+
+def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(VENV_PYTHON), str(VRMOD_CLI), *args],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+
+
+class TestSkillsAndHygiene(unittest.TestCase):
+    def test_expected_skills_frontmatter_and_sync(self) -> None:
+        self.assertEqual(
+            sorted(p.name for p in SKILLS_DIR.iterdir() if p.is_dir()),
+            sorted(EXPECTED_SKILLS),
+        )
+        self.assertEqual(
+            sorted(p.name for p in CLAUDE_SKILLS_DIR.iterdir() if p.is_dir()),
+            sorted(EXPECTED_SKILLS),
+        )
+        for skill in EXPECTED_SKILLS:
+            a_dir = SKILLS_DIR / skill
+            c_dir = CLAUDE_SKILLS_DIR / skill
+            skill_md = (a_dir / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(skill_md.startswith("---\n"), f"{skill}/SKILL.md missing YAML frontmatter")
+            end = skill_md.find("\n---", 4)
+            self.assertGreater(end, 4, f"{skill}/SKILL.md unterminated YAML frontmatter")
+            fm = skill_md[4:end]
+            self.assertIn(f"name: {skill}", fm)
+            self.assertIn("description:", fm)
+            self.assertEqual(_dir_snapshot(a_dir), _dir_snapshot(c_dir), f"Mirror mismatch for {skill}")
+
+    def test_no_broken_relative_markdown_links(self) -> None:
+        broken: list[str] = []
+        for md_file in SKILLS_DIR.rglob("*.md"):
+            text = md_file.read_text(encoding="utf-8")
+            for match in _MD_LINK_RE.finditer(text):
+                target = match.group(1)
+                if target.startswith(("http://", "https://", "mailto:", "file://")):
+                    continue
+                resolved = (md_file.parent / target).resolve()
+                if not resolved.exists():
+                    broken.append(f"{md_file.relative_to(REPO_ROOT)} -> {target}")
+        self.assertEqual(broken, [], f"Broken relative links found: {broken}")
+
+    def test_no_voice_artifacts_or_upstream_references(self) -> None:
+        for base in (SKILLS_DIR, CLAUDE_SKILLS_DIR):
+            self.assertFalse((base / "vr-playtest-loop").exists())
+            self.assertEqual(list(base.rglob("voice_capture.py")), [])
+            self.assertEqual(list(base.rglob("interleave.py")), [])
+        forbidden = re.compile(r"vr-playtest-loop|voice_capture|faster_whisper", re.IGNORECASE)
+        for skill in COPIED_UPSTREAM_SKILLS:
+            for path in (SKILLS_DIR / skill).rglob("*"):
+                if path.is_file() and path.suffix.lower() in {".md", ".py", ".txt", ".json"}:
+                    text = path.read_text(encoding="utf-8", errors="ignore")
+                    self.assertIsNone(
+                        forbidden.search(text),
+                        f"Forbidden voice reference in {path.relative_to(REPO_ROOT)}",
+                    )
+
+
+class TestDetectionAndScaffolding(unittest.TestCase):
+    def test_detect_pe_and_engines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # 1. Unreal Engine x64 + D3D12
+            ue_dir = root / "ue_game"
+            (ue_dir / "Engine" / "Binaries").mkdir(parents=True)
+            ue_sha = _make_minimal_pe(
+                ue_dir / "Demo-Win64-Shipping.exe",
+                0x8664,
+                b"\x00d3d12.dll\x00d3d11.dll\x00",
+            )
+            proc = _run_cli("detect", str(ue_dir), "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            res = json.loads(proc.stdout)
+            self.assertEqual(res["arch"], "x64")
+            self.assertEqual(res["exe_sha256"], ue_sha)
+            self.assertEqual(res["engine"], "Unreal Engine")
+            self.assertEqual(res["recommended_route"], "uevr-companion")
+            self.assertIn("D3D12", res["graphics_apis"])
+
+            # 2. Unity-IL2CPP x64
+            il2cpp_dir = root / "unity_il2cpp"
+            il2cpp_sha = _make_minimal_pe(il2cpp_dir / "Game.exe", 0x8664, b"\x00d3d11.dll\x00")
+            (il2cpp_dir / "UnityPlayer.dll").write_bytes(b"stub")
+            (il2cpp_dir / "GameAssembly.dll").write_bytes(b"stub")
+            res = json.loads(_run_cli("detect", str(il2cpp_dir), "--json").stdout)
+            self.assertEqual(res["exe_sha256"], il2cpp_sha)
+            self.assertEqual(res["engine"], "Unity-IL2CPP")
+            self.assertEqual(res["recommended_route"], "unity-uuvr-hybrid")
+
+            # 3. Unity-Mono x86
+            mono_dir = root / "unity_mono"
+            _make_minimal_pe(mono_dir / "OldGame.exe", 0x014C, b"\x00d3d9.dll\x00")
+            (mono_dir / "UnityPlayer.dll").write_bytes(b"stub")
+            (mono_dir / "OldGame_Data" / "Managed").mkdir(parents=True)
+            res = json.loads(_run_cli("detect", str(mono_dir), "--json").stdout)
+            self.assertEqual(res["arch"], "x86")
+            self.assertEqual(res["engine"], "Unity-Mono")
+            self.assertIn("D3D9", res["graphics_apis"])
+
+            # 4. Custom engine D3D11 + EasyAntiCheat warning
+            custom_dir = root / "custom_eac"
+            _make_minimal_pe(
+                custom_dir / "Custom.exe",
+                0x8664,
+                b"\x00d3d11.dll\x00openvr_api.dll\x00",
+            )
+            (custom_dir / "EasyAntiCheat").mkdir()
+            (custom_dir / "start_protected_game.exe").write_bytes(b"MZ")
+            res = json.loads(_run_cli("detect", str(custom_dir), "--json").stdout)
+            self.assertEqual(res["engine"], "Custom / Unknown")
+            self.assertEqual(res["recommended_route"], "vrframework-re-owned")
+            self.assertIn("EasyAntiCheat", res["anticheat"])
+            self.assertIn("OpenVR", res["existing_vr"])
+            self.assertTrue(any("EasyAntiCheat" in w for w in res["warnings"]))
+
+    def test_init_and_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ue_dir = root / "fake_ue"
+            (ue_dir / "Engine" / "Binaries").mkdir(parents=True)
+            _make_minimal_pe(ue_dir / "Sample-Win64-Shipping.exe", 0x8664, b"\x00d3d12.dll\x00")
+            games_root = root / "games"
+
+            proc = _run_cli(
+                "init",
+                "demo-game",
+                "--name",
+                "Demo Game",
+                "--game-dir",
+                str(ue_dir),
+                "--games-root",
+                str(games_root),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            game_ws = games_root / "demo-game"
+            for name in (
+                "AGENTS.md",
+                "CLAUDE.md",
+                "STATUS.md",
+                "TARGET_PROFILE.md",
+                "RESEARCH.md",
+                "GAMEPLAY_ANALYSIS.md",
+                "VR_DESIGN.md",
+                "CONTROLS.md",
+                "DECISIONS.md",
+                "BUGS.md",
+            ):
+                content = (game_ws / name).read_text(encoding="utf-8")
+                self.assertNotIn("{{", content, f"Unresolved placeholder in {name}")
+            self.assertIn("anti-nausea", (game_ws / "CONTROLS.md").read_text(encoding="utf-8").lower())
+            self.assertIn("subagent", (game_ws / "VR_DESIGN.md").read_text(encoding="utf-8").lower())
+            self.assertIn("core gameplay loop", (game_ws / "GAMEPLAY_ANALYSIS.md").read_text(encoding="utf-8").lower())
+            self.assertIn("pre-qa implementation compliance", (game_ws / "STATUS.md").read_text(encoding="utf-8").lower())
+            self.assertTrue((game_ws / "mod").is_dir())
+            self.assertTrue((game_ws / "runs").is_dir())
+
+            st = _run_cli("status", "--games-root", str(games_root))
+            self.assertEqual(st.returncode, 0, st.stderr)
+            self.assertIn("[demo-game]", st.stdout)
+            self.assertIn("uevr-companion", st.stdout)
+
+
+class TestPlaybookAndStereoHarness(unittest.TestCase):
+    def test_playbook_lookup(self) -> None:
+        sym = _run_cli("lookup", "--symptom", "canted", "--json")
+        self.assertEqual(sym.returncode, 0, sym.stderr)
+        sym_data = json.loads(sym.stdout)
+        self.assertGreater(len(sym_data["symptom"]["failure_atlas"]), 0)
+
+        pat = _run_cli("lookup", "--pattern", "CAM-001", "--json")
+        self.assertEqual(pat.returncode, 0, pat.stderr)
+        pat_data = json.loads(pat.stdout)
+        self.assertGreater(len(pat_data["pattern"]["matches"]), 0)
+
+        pa = _run_cli("lookup", "--engine", "unreal", "--api", "d3d11", "--json")
+        self.assertEqual(pa.returncode, 0, pa.stderr)
+        pa_data = json.loads(pa.stdout)
+        self.assertNotIn("error", pa_data["prior_art"])
+        self.assertGreater(len(pa_data["prior_art"]["matches"]), 0)
+
+        gd = _run_cli("lookup", "--guide", "stereo", "--json")
+        self.assertEqual(gd.returncode, 0, gd.stderr)
+        gd_data = json.loads(gd.stdout)
+        self.assertGreater(len(gd_data["guide"]["matches"]), 0)
+        self.assertTrue(any("vrframework" in m["file"] for m in gd_data["guide"]["matches"]))
+
+        ct = _run_cli("lookup", "--controls", "takeover", "--json")
+        self.assertEqual(ct.returncode, 0, ct.stderr)
+        ct_data = json.loads(ct.stdout)
+        self.assertGreater(len(ct_data["controls"]["matches"]), 0)
+        self.assertTrue(any("vr-controls-design" in m["file"] for m in ct_data["controls"]["matches"]))
+
+    def test_verify_stereo_frame_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            rng = np.random.default_rng(42)
+            h, w = 256, 512
+            # Smooth multi-frequency background covering the frame (shift 0 px)
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+            wave = (
+                128.0
+                + 45.0 * np.sin(xx * 2.0 * np.pi / 64.0) * np.cos(yy * 2.0 * np.pi / 53.0)
+                + 30.0 * np.sin((xx + yy) * 2.0 * np.pi / 37.0)
+                + 20.0 * np.cos((xx - 0.7 * yy) * 2.0 * np.pi / 29.0)
+            )
+            bg = np.clip(wave, 0, 255).astype(np.uint8)
+
+            # Distinct textured foreground patch (~12% area) shifted +8 px horizontally
+            fg_h, fg_w = 88, 160
+            coarse_fg = rng.integers(0, 255, size=(fg_h // 4, fg_w // 4), dtype=np.uint8)
+            fg = np.repeat(np.repeat(coarse_fg, 4, axis=0), 4, axis=1)
+
+            y0, x0 = 84, 176
+            shift_px = 8
+            left = bg.copy()
+            right = bg.copy()
+            left[y0:y0 + fg_h, x0:x0 + fg_w] = fg
+            right[y0:y0 + fg_h, x0 - shift_px:x0 - shift_px + fg_w] = fg
+
+            waiting = np.full((h, w), 20, dtype=np.uint8)
+            waiting[h // 2 - 4:h // 2 + 4, :] = 220
+            blank = np.zeros((h, w), dtype=np.uint8)
+
+            left_p = tdir / "left.png"
+            right_p = tdir / "right.png"
+            ref_p = tdir / "golden_left.png"
+            waiting_p = tdir / "waiting.png"
+            blank_p = tdir / "blank.png"
+            Image.fromarray(left).save(left_p)
+            Image.fromarray(right).save(right_p)
+            Image.fromarray(left).save(ref_p)
+            Image.fromarray(waiting).save(waiting_p)
+            Image.fromarray(blank).save(blank_p)
+
+            ok_proc = _run_cli(
+                "verify-stereo",
+                "frame_check",
+                str(left_p),
+                str(right_p),
+                "--reject",
+                str(waiting_p),
+                "--ref",
+                str(ref_p),
+            )
+            self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout + ok_proc.stderr)
+            self.assertIn("VERDICT PASS", ok_proc.stdout)
+
+            mono_proc = _run_cli(
+                "verify-stereo",
+                "frame_check",
+                str(left_p),
+                str(left_p),
+                "--reject",
+                str(waiting_p),
+                "--ref",
+                str(ref_p),
+            )
+            self.assertEqual(mono_proc.returncode, 1, mono_proc.stdout + mono_proc.stderr)
+            self.assertIn("VERDICT FAIL", mono_proc.stdout)
+
+            blank_proc = _run_cli(
+                "verify-stereo",
+                "frame_check",
+                str(blank_p),
+                str(blank_p),
+                "--reject",
+                str(waiting_p),
+                "--ref",
+                str(ref_p),
+            )
+            self.assertEqual(blank_proc.returncode, 1, blank_proc.stdout + blank_proc.stderr)
+            self.assertIn("VERDICT FAIL", blank_proc.stdout)
+
+    def test_verify_graphics_contracts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+
+            # 1. Known-good dedicated multithreaded xrDevice + KeyedMutex + Debug Layer + Concurrency Probe
+            good_log = tdir / "good_xr_bridge.log"
+            good_log.write_text(
+                "\n".join(
+                    [
+                        "[Bridge][+40 ms] Unity D3D11 device creation flags: 0x00000001 (SINGLETHREADED=1)",
+                        "[Bridge][+45 ms] Dedicated xrDevice created: featureLevel=0xB100 flags=0x00000020 (SINGLETHREADED=0)",
+                        "[Bridge][+45 ms] xrDevice MultithreadProtected: before=0 -> after=1",
+                        "[Bridge][+45 ms] xrContext MultithreadProtected: before=1 -> after=1",
+                        "[Bridge][+46 ms] D3D11 Debug Layer enabled (ID3D11InfoQueue active)",
+                        "[Bridge][+60 ms] OpenXR D3D11 requirements: adapterLuid=0x0:0xBF62 vs Unity=0x0:0xBF62 (match=1)",
+                        "[Bridge][+70 ms] Swapchain[0] created 3 RTVs (fmt=29)",
+                        "[Bridge][+72 ms] Swapchain[1] created 3 RTVs (fmt=29)",
+                        "[Bridge][+80 ms] SharedEyeBridge[0] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge][+82 ms] SharedEyeBridge[1] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge][+85 ms] Blitter SRV/RTV format pairing: srcTexFmt=27 srcSrvFmt=29 dstTexFmt=27 dstRtvFmt=29 dstIsSrgb=1",
+                        "[Bridge][+88 ms] free_vas_mb=2150",
+                        "[Bridge][+90 ms] Concurrency probe started",
+                        "[Bridge][+120 ms] First frame submitted successfully (swapchain=2064x2208, flipY=1)",
+                        "[Bridge][+300 ms] Concurrency probe passed (0 faults)",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            p_good = _run_cli(
+                "verify-graphics",
+                str(good_log),
+                "--require-api",
+                "d3d11",
+                "--require-debug-layer",
+                "--strict-real-runtime",
+            )
+            self.assertEqual(p_good.returncode, 0, p_good.stdout + p_good.stderr)
+            self.assertIn("VERDICT PASS", p_good.stdout)
+            self.assertIn("srgb_blit_parity", p_good.stdout)
+            self.assertIn("vas_headroom", p_good.stdout)
+
+            # 1b. Missing srgb_blit_parity fails under --require-srgb-parity
+            no_srgb = tdir / "no_srgb.log"
+            no_srgb.write_text(
+                "\n".join(
+                    [
+                        "[Bridge] Dedicated xrDevice created: flags=0x00000020 (SINGLETHREADED=0)",
+                        "[Bridge] xrDevice MultithreadProtected: before=0 -> after=1",
+                        "[Bridge] SharedEyeBridge[0] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge] SharedEyeBridge[1] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge] First frame submitted successfully",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            p_ns = _run_cli("verify-graphics", str(no_srgb), "--require-api", "d3d11", "--require-srgb-parity")
+            self.assertEqual(p_ns.returncode, 1, p_ns.stdout + p_ns.stderr)
+            self.assertIn("VERDICT FAIL", p_ns.stdout)
+            self.assertIn("srgb_blit_parity", p_ns.stdout)
+
+            # 2. Known-bad Unity SINGLETHREADED device bound directly to OpenXR (BUG-001 signature)
+            bad_single = tdir / "bad_single.log"
+            bad_single.write_text(
+                "\n".join(
+                    [
+                        "[Bridge][+46 ms] D3D11 device creation flags: 0x00000001 (SINGLETHREADED=1)",
+                        "[Bridge][+46 ms] WARN: D3D11_CREATE_DEVICE_SINGLETHREADED is set on Unity device!",
+                        "[Bridge][+46 ms] WARN: QueryInterface(ID3D10Multithread) on device failed (hr=0x80004002)",
+                        "[Bridge][+390 ms] First frame submitted successfully",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            p_bad = _run_cli("verify-graphics", str(bad_single), "--require-api", "d3d11")
+            self.assertEqual(p_bad.returncode, 1, p_bad.stdout + p_bad.stderr)
+            self.assertIn("VERDICT FAIL", p_bad.stdout)
+            self.assertIn("xr_device_not_singlethreaded", p_bad.stdout)
+            self.assertIn("xr_multithread_protected", p_bad.stdout)
+
+            # 3. Known-bad D3D11 Debug Layer error & LUID mismatch
+            bad_dbg = tdir / "bad_dbg.log"
+            bad_dbg.write_text(
+                "\n".join(
+                    [
+                        "[Bridge] Dedicated xrDevice created: flags=0x00000020 (SINGLETHREADED=0)",
+                        "[Bridge] xrDevice MultithreadProtected: before=0 -> after=1",
+                        "[Bridge] OpenXR D3D11 requirements: adapterLuid=0x0:0x1 vs Unity=0x0:0x2 (match=0)",
+                        "[Bridge] SharedEyeBridge[0] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge] SharedEyeBridge[1] created: 2064x2208 fmt=27 keyedMutex=1",
+                        "[Bridge] Blitter SRV/RTV format pairing: srcTexFmt=27 srcSrvFmt=28 dstTexFmt=27 dstRtvFmt=29 dstIsSrgb=0",
+                        "D3D11 ERROR: ID3D11DeviceContext::OMSetRenderTargets: Resource being set to OM RenderTarget slot 0 is still bound on input!",
+                        "[Bridge] First frame submitted successfully",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            p_dbg = _run_cli("verify-graphics", str(bad_dbg), "--require-api", "d3d11")
+            self.assertEqual(p_dbg.returncode, 1, p_dbg.stdout + p_dbg.stderr)
+            self.assertIn("VERDICT FAIL", p_dbg.stdout)
+            self.assertIn("D3D11 ERROR", p_dbg.stdout)
+            self.assertIn("srgb_blit_parity", p_dbg.stdout)
+
+            # 4. Inconclusive when device flags / multithread telemetry are omitted
+            inc_log = tdir / "inconclusive.log"
+            inc_log.write_text(
+                "[Bridge] OpenXR D3D11 bridge initialized successfully!\n[Bridge] First frame submitted successfully\n",
+                encoding="utf-8",
+            )
+            p_inc = _run_cli("verify-graphics", str(inc_log), "--require-api", "d3d11")
+            self.assertEqual(p_inc.returncode, 2, p_inc.stdout + p_inc.stderr)
+            self.assertIn("VERDICT INCONCLUSIVE", p_inc.stdout)
+
+    def test_verify_controls_contracts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+
+            def write_jsonl(path: Path, rows: list[dict]) -> None:
+                path.write_text(
+                    "\n".join(json.dumps(r) for r in rows) + "\n",
+                    encoding="utf-8",
+                )
+
+            # 1. Known-GOOD: walk forward along +Z (0 deg), snap-turn +90 deg to +X, walk forward along +X;
+            # standing cam_y matches orig_cam_y within 0.02 m.
+            good_rows = [
+                {"frame": 25, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [0.0, -25.57, 0.0], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 35, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_y": -24.66, "orig_cam_y": -24.67, "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 45, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [0.0, -25.57, 0.80], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 55, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [0.0, -25.57, 0.80], "stick_l": [0.0, 0.0], "stick_r": [0.95, 0.0], "verdict_errors": 0},
+                {"frame": 65, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_y": -24.68, "orig_cam_y": -24.67, "player_pos": [0.40, -25.57, 0.80], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 75, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [0.80, -25.57, 0.80], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+            ]
+            p_good_f = tdir / "good.jsonl"
+            write_jsonl(p_good_f, good_rows)
+            p_good = _run_cli("verify-controls", str(p_good_f))
+            self.assertEqual(p_good.returncode, 0, p_good.stdout + p_good.stderr)
+            self.assertIn("VERDICT PASS", p_good.stdout)
+
+            # 2. Known-BAD BUG-002 (90 deg rotated / frozen walking direction after snap-turn)
+            bad_walk_rows = [
+                {"frame": 25, "context": "exploration", "yaw": 90.0, "cam_fwd": [-1.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [127.0, -25.57, -57.0], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 35, "context": "exploration", "yaw": 90.0, "cam_fwd": [-1.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [127.0, -25.57, -57.4], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 45, "context": "exploration", "yaw": 90.0, "cam_fwd": [-1.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "player_pos": [127.0, -25.57, -57.8], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+            ]
+            p_bad_walk_f = tdir / "bad_walk.jsonl"
+            write_jsonl(p_bad_walk_f, bad_walk_rows)
+            p_bw = _run_cli("verify-controls", str(p_bad_walk_f))
+            self.assertEqual(p_bw.returncode, 1, p_bw.stdout + p_bw.stderr)
+            self.assertIn("VERDICT FAIL", p_bw.stdout)
+            self.assertIn("walk_heading_alignment", p_bw.stdout)
+
+            # 3. Known-BAD BUG-003 (standing camera floating +2.2 m above original flat camera)
+            bad_height_rows = [dict(r, cam_y=r["orig_cam_y"] + 2.20) for r in good_rows]
+            p_bad_h_f = tdir / "bad_height.jsonl"
+            write_jsonl(p_bad_h_f, bad_height_rows)
+            p_bh = _run_cli("verify-controls", str(p_bad_h_f))
+            self.assertEqual(p_bh.returncode, 1, p_bh.stdout + p_bh.stderr)
+            self.assertIn("VERDICT FAIL", p_bh.stdout)
+            self.assertIn("standing_eye_height", p_bh.stdout)
+
+            # 4. Known-BAD single-heading-only test (fails walk_tested_across_turns!)
+            single_hdg_rows = good_rows[:3]
+            p_single_f = tdir / "single_hdg.jsonl"
+            write_jsonl(p_single_f, single_hdg_rows)
+            p_sh = _run_cli("verify-controls", str(p_single_f))
+            self.assertEqual(p_sh.returncode, 1, p_sh.stdout + p_sh.stderr)
+            self.assertIn("walk_tested_across_turns", p_sh.stdout)
+
+            # 5. Known-BAD BUG-004 (turning swings camera horizontally by 0.65 m while stationary)
+            bad_turn_rows = [
+                {"frame": 25, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.30, 0.0, 0.20], "player_pos": [0.0, -25.57, 0.0], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 35, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.30, 0.0, 0.20], "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 45, "context": "exploration", "yaw": 30.0, "cam_fwd": [0.5, 0.866], "cam_pos": [0.65, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.30, 0.0, 0.20], "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 0.0], "stick_r": [0.95, 0.0], "verdict_errors": 0},
+                {"frame": 55, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_pos": [0.65, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.30, 0.0, 0.20], "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 0.0], "stick_r": [0.95, 0.0], "verdict_errors": 0},
+                {"frame": 65, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_pos": [1.05, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.30, 0.0, 0.20], "player_pos": [0.40, -25.57, 0.40], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+            ]
+            p_bt_f = tdir / "bad_turn.jsonl"
+            write_jsonl(p_bt_f, bad_turn_rows)
+            p_bt = _run_cli("verify-controls", str(p_bt_f))
+            self.assertEqual(p_bt.returncode, 1, p_bt.stdout + p_bt.stderr)
+            self.assertIn("turn_zero_translation", p_bt.stdout)
+
+            # 6. Origin-only stationary turn fails under --require-offcenter-turn (hides BUG-004 arc swing!)
+            origin_turn_rows = [
+                {"frame": 25, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.0, 0.0, 0.0], "player_pos": [0.0, -25.57, 0.0], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 35, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.0, 0.0, 0.0], "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 45, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_pos": [0.0, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.0, 0.0, 0.0], "player_pos": [0.0, -25.57, 0.40], "stick_l": [0.0, 0.0], "stick_r": [0.95, 0.0], "verdict_errors": 0},
+                {"frame": 55, "context": "exploration", "yaw": 90.0, "cam_fwd": [1.0, 0.0], "cam_pos": [0.40, -24.67, 0.40], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.0, 0.0, 0.0], "player_pos": [0.40, -25.57, 0.40], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+            ]
+            p_ot_f = tdir / "origin_turn.jsonl"
+            write_jsonl(p_ot_f, origin_turn_rows)
+            p_ot = _run_cli("verify-controls", str(p_ot_f), "--require-offcenter-turn")
+            self.assertEqual(p_ot.returncode, 1, p_ot.stdout + p_ot.stderr)
+            self.assertIn("turn_offcenter_coverage", p_ot.stdout)
+
+            # 7. Off-center stationary turn with 0 drift passes --require-offcenter-turn
+            offcenter_ok_rows = [dict(r, hmd_pos=[0.35, 0.0, 0.25]) for r in origin_turn_rows]
+            p_oc_f = tdir / "offcenter_ok.jsonl"
+            write_jsonl(p_oc_f, offcenter_ok_rows)
+            p_oc = _run_cli("verify-controls", str(p_oc_f), "--require-offcenter-turn")
+            self.assertEqual(p_oc.returncode, 0, p_oc.stdout + p_oc.stderr)
+            self.assertIn("VERDICT PASS", p_oc.stdout)
+            self.assertIn("turn_offcenter_coverage", p_oc.stdout)
+
+            # 8. Inconclusive when cam_fwd / cam_y / orig_cam_y fields are missing
+            legacy_rows = [
+                {"frame": 30, "context": "exploration", "yaw": 0.0, "player_pos": [0.0, 0.0, 0.0], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+                {"frame": 40, "context": "exploration", "yaw": 0.0, "player_pos": [0.0, 0.0, 0.4], "stick_l": [0.0, 1.0], "stick_r": [0.0, 0.0], "verdict_errors": 0},
+            ]
+            p_leg_f = tdir / "legacy.jsonl"
+            write_jsonl(p_leg_f, legacy_rows)
+            p_leg = _run_cli("verify-controls", str(p_leg_f))
+            self.assertEqual(p_leg.returncode, 2, p_leg.stdout + p_leg.stderr)
+            self.assertIn("VERDICT INCONCLUSIVE", p_leg.stdout)
+
+    def test_verify_scene_audit_contracts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            img = tdir / "cap.png"
+            Image.fromarray(np.full((32, 32, 3), 120, dtype=np.uint8)).save(img)
+            e2e = tdir / "e2e_results.json"
+            e2e.write_text(json.dumps({"total": 16, "passed": 16, "failed": 0}), encoding="utf-8")
+
+            good_audit = {
+                "collectibles": [
+                    {"family": "PizzaSlice", "total": 54, "static_batched": 47, "max_pivot_offset_m": 0.05, "physical_grab": True, "proxy_supported": True, "visual_hold_tested": True, "visual_hold_passed": True},
+                    {"family": "Cookie", "total": 15, "static_batched": 0, "max_pivot_offset_m": 0.80, "physical_grab": True, "proxy_supported": True, "visual_hold_tested": True, "visual_hold_passed": True},
+                ],
+                "triggers": [
+                    {"mechanism": "proximity_trigger", "count": 11, "representatives_tested": ["Yvan"], "passed": 1},
+                    {"mechanism": "mouse_over", "count": 8, "representatives_tested": ["Dennis"], "passed": 1},
+                ],
+                "floating_ui": {"checked": 36, "occluded": 0, "flipped": 0, "min_scrim_behind_m": 0.04},
+                "dual_hand_actions": [
+                    {"action": "grab_collectible", "left_tested": True, "left_passed": True, "right_tested": True, "right_passed": True},
+                ],
+                "body_zone_conflicts": [
+                    {"zone": "chest_ticket_folder", "shared_button": "grip", "world_target": "PizzaSlice", "overlap_tested": True, "world_priority_passed": True},
+                ],
+                "visual_captures": {
+                    "opening_view": {"path": "cap.png", "inspected": True, "verdict": "PASS"},
+                    "held_prop": {"path": "cap.png", "inspected": True, "verdict": "PASS"},
+                    "npc_dialogue": {"path": "cap.png", "inspected": True, "verdict": "PASS"},
+                    "vr_menu": {"path": "cap.png", "inspected": True, "verdict": "PASS"},
+                    "special_fx_or_finale": {"path": "cap.png", "inspected": True, "verdict": "PASS"},
+                },
+            }
+            good_p = tdir / "good_audit.json"
+            good_p.write_text(json.dumps(good_audit), encoding="utf-8")
+            p_ok = _run_cli("verify-scene-audit", str(good_p), "--e2e", str(e2e), "--require-visual-captures")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+            self.assertIn("VERDICT PASS", p_ok.stdout)
+
+            # Missing mouse_over representative (BUG-008), unproxied static batch (BUG-006),
+            # left-hand untested + body zone conflict fail (BUG-007), occluded scrim (BUG-008)
+            bad_audit = json.loads(json.dumps(good_audit))
+            bad_audit["collectibles"][0]["proxy_supported"] = False
+            bad_audit["triggers"][1]["representatives_tested"] = []
+            bad_audit["triggers"][1]["passed"] = 0
+            bad_audit["floating_ui"]["occluded"] = 2
+            bad_audit["dual_hand_actions"][0]["left_tested"] = False
+            bad_audit["body_zone_conflicts"][0]["world_priority_passed"] = False
+            bad_audit["visual_captures"]["npc_dialogue"]["inspected"] = False
+            bad_p = tdir / "bad_audit.json"
+            bad_p.write_text(json.dumps(bad_audit), encoding="utf-8")
+            p_bad = _run_cli("verify-scene-audit", str(bad_p), "--require-visual-captures")
+            self.assertEqual(p_bad.returncode, 1, p_bad.stdout + p_bad.stderr)
+            self.assertIn("VERDICT FAIL", p_bad.stdout)
+            for name in (
+                "collectible_visual_hold",
+                "trigger_mechanism_coverage",
+                "floating_ui_scrim_depth",
+                "dual_hand_symmetry",
+                "body_zone_conflict_priority",
+                "visual_capture_checklist",
+            ):
+                self.assertIn(name, p_bad.stdout)
+
+            # 6-DOF weapon/aim decoupling gate: missing under --require-6dof-decoupling -> FAIL
+            p_missing_6dof = _run_cli("verify-scene-audit", str(good_p), "--require-6dof-decoupling")
+            self.assertEqual(p_missing_6dof.returncode, 1, p_missing_6dof.stdout + p_missing_6dof.stderr)
+            self.assertIn("weapon_6dof_decoupling", p_missing_6dof.stdout)
+
+            # Fake right-stick camera-nudge aim + head-locked viewmodel + placeholder HUD -> FAIL
+            fake_6dof = json.loads(json.dumps(good_audit))
+            fake_6dof["weapon_decoupling"] = {
+                "viewmodel_follows_hand": False,
+                "shot_follows_hand_ray": False,
+                "fake_stick_aim_used": True,
+                "hand_head_angle_deg": 40.0,
+                "shot_hand_dot": 0.76,
+                "camera_hijack_deg": 14.5,
+                "hud_live_memory_bound": False,
+            }
+            fake_p = tdir / "fake_6dof.json"
+            fake_p.write_text(json.dumps(fake_6dof), encoding="utf-8")
+            p_fake = _run_cli("verify-scene-audit", str(fake_p), "--require-6dof-decoupling")
+            self.assertEqual(p_fake.returncode, 1, p_fake.stdout + p_fake.stderr)
+            self.assertIn("VERDICT FAIL", p_fake.stdout)
+            self.assertIn("fake_stick_aim_used=True", p_fake.stdout)
+            self.assertIn("viewmodel_follows_hand=False", p_fake.stdout)
+            self.assertIn("hud_live_memory_bound=False", p_fake.stdout)
+
+            # True 6-DOF hand-held weapon + independent off-axis shot ray + zero camera hijack -> PASS
+            real_6dof = json.loads(json.dumps(good_audit))
+            real_6dof["weapon_decoupling"] = {
+                "viewmodel_follows_hand": True,
+                "shot_follows_hand_ray": True,
+                "fake_stick_aim_used": False,
+                "hand_head_angle_deg": 40.0,
+                "shot_hand_dot": 0.992,
+                "camera_hijack_deg": 0.25,
+                "hud_live_memory_bound": True,
+            }
+            real_p = tdir / "real_6dof.json"
+            real_p.write_text(json.dumps(real_6dof), encoding="utf-8")
+            p_real = _run_cli("verify-scene-audit", str(real_p), "--e2e", str(e2e), "--require-visual-captures", "--require-6dof-decoupling")
+            self.assertEqual(p_real.returncode, 0, p_real.stdout + p_real.stderr)
+            self.assertIn("VERDICT PASS", p_real.stdout)
+            self.assertIn("weapon_6dof_decoupling", p_real.stdout)
+
+    def test_verify_gamma_contracts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            h, w = 180, 320
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+            # Rich dark-to-bright synthetic scene gradient (1%..85% sRGB luminance)
+            base = np.clip(0.03 + 0.78 * (xx / w) ** 1.8 * (0.4 + 0.6 * (yy / h)), 0.0, 1.0)
+            rgb_ref = np.stack([base, base * 0.92, base * 0.85], axis=-1)
+            ref_p = tdir / "flat_ref.png"
+            Image.fromarray(np.round(rgb_ref * 255.0).astype(np.uint8)).save(ref_p)
+
+            # 1. Matched VR eye (tiny horizontal shift & 2% exposure tolerance) -> PASS
+            vr_ok = np.roll(rgb_ref, 4, axis=1) * 1.02
+            vr_ok_p = tdir / "vr_ok.png"
+            Image.fromarray(np.round(np.clip(vr_ok, 0.0, 1.0) * 255.0).astype(np.uint8)).save(vr_ok_p)
+            p_ok = _run_cli("verify-gamma", str(vr_ok_p), str(ref_p))
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+            self.assertIn("VERDICT PASS", p_ok.stdout)
+
+            # 2. Double-gamma (x^(1/2.2), BUG-005 signature!) -> FAIL
+            vr_dbl = np.power(np.clip(rgb_ref, 0.0, 1.0), 1.0 / 2.2)
+            vr_dbl_p = tdir / "vr_double_gamma.png"
+            Image.fromarray(np.round(vr_dbl * 255.0).astype(np.uint8)).save(vr_dbl_p)
+            p_dbl = _run_cli("verify-gamma", str(vr_dbl_p), str(ref_p))
+            self.assertEqual(p_dbl.returncode, 1, p_dbl.stdout + p_dbl.stderr)
+            self.assertIn("VERDICT FAIL", p_dbl.stdout)
+            self.assertIn("DOUBLE-GAMMA", p_dbl.stdout)
+            self.assertIn("dark_shadow_lift", p_dbl.stdout)
+
+            # 3. Crushed blacks / inverse-gamma (x^2.2) -> FAIL
+            vr_crush = np.power(np.clip(rgb_ref, 0.0, 1.0), 2.2)
+            vr_crush_p = tdir / "vr_crushed.png"
+            Image.fromarray(np.round(vr_crush * 255.0).astype(np.uint8)).save(vr_crush_p)
+            p_cr = _run_cli("verify-gamma", str(vr_crush_p), str(ref_p))
+            self.assertEqual(p_cr.returncode, 1, p_cr.stdout + p_cr.stderr)
+            self.assertIn("VERDICT FAIL", p_cr.stdout)
+            self.assertIn("CRUSHED-BLACKS", p_cr.stdout)
+
+            # 4. Uniform flat image -> INCONCLUSIVE
+            blank_p = tdir / "blank.png"
+            Image.fromarray(np.full((h, w, 3), 10, dtype=np.uint8)).save(blank_p)
+            p_inc = _run_cli("verify-gamma", str(blank_p), str(blank_p))
+            self.assertEqual(p_inc.returncode, 2, p_inc.stdout + p_inc.stderr)
+            self.assertIn("VERDICT INCONCLUSIVE", p_inc.stdout)
+
+
+class TestDoctorAndNativeOpenXR(unittest.TestCase):
+    def test_doctor_passes(self) -> None:
+        proc = _run_cli("doctor")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("VERDICT PASS", proc.stdout)
+
+    def test_xrtape_selftest_passes(self) -> None:
+        selftest = REPO_ROOT / "vendor" / "xr-tape" / "tools" / "xrtape_selftest.py"
+        proc = subprocess.run(
+            [str(VENV_PYTHON), str(selftest)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_xrsim_headless_probe_passes(self) -> None:
+        probe = REPO_ROOT / "vendor" / "xr-sim" / "build" / "x64-nmake" / "bin" / "xrsim_probe.exe"
+        dll = REPO_ROOT / "vendor" / "xr-sim" / "build" / "x64-nmake" / "bin" / "xrsim.dll"
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XRSIM_DIR": tmp, "SystemRoot": r"C:\Windows", "PATH": r"C:\Windows\System32"}
+            proc = subprocess.run(
+                [str(probe), str(dll), "headless"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+
+class TestReToolboxIntegration(unittest.TestCase):
+    def test_mcp_and_codex_configs_valid(self) -> None:
+        mcp_path = REPO_ROOT / ".mcp.json"
+        self.assertNotEqual(mcp_path.read_bytes()[:3], b"\xef\xbb\xbf")
+        mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
+        rea_mcp = mcp["mcpServers"]["rea"]
+        self.assertTrue(Path(rea_mcp["command"]).is_file())
+        self.assertTrue(Path(rea_mcp["args"][0]).is_file())
+        self.assertTrue(Path(rea_mcp["env"]["GHIDRA_INSTALL_DIR"]).is_dir())
+        self.assertTrue(Path(rea_mcp["env"]["JAVA_HOME"]).is_dir())
+
+        codex_path = REPO_ROOT / ".codex" / "config.toml"
+        self.assertNotEqual(codex_path.read_bytes()[:3], b"\xef\xbb\xbf")
+        codex_text = codex_path.read_text(encoding="utf-8")
+        self.assertNotIn("danger-full-access", codex_text)
+        self.assertNotIn("approval_policy", codex_text)
+        codex = tomllib.loads(codex_text)
+        rea_cx = codex["mcp_servers"]["rea"]
+        self.assertTrue(Path(rea_cx["command"]).is_file())
+        self.assertTrue(Path(rea_cx["args"][0]).is_file())
+        self.assertTrue(Path(rea_cx["env"]["GHIDRA_INSTALL_DIR"]).is_dir())
+        self.assertTrue(Path(rea_cx["env"]["JAVA_HOME"]).is_dir())
+
+    def test_tools_cli_reports_statichanhua_tools(self) -> None:
+        proc = _run_cli("tools", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        status_map = {t["name"]: t["available"] for t in data["tools"]}
+        expected = (
+            "rea",
+            "ghidra-headless",
+            "minhook",
+            "dnspy",
+            "assetripper",
+            "uabea",
+            "bepinex",
+            "umodel",
+            "repak",
+            "unreal-assets",
+            "gdre",
+            "quickbms",
+            "xdelta3",
+            "hdiffz",
+            "hpatchz",
+        )
+        for name in expected:
+            self.assertTrue(status_map.get(name), f"RE tool not available: {name}")
+
+    def test_rea_doctor_via_cli(self) -> None:
+        proc = subprocess.run(
+            [str(VENV_PYTHON), str(VRMOD_CLI), "rea", "doctor", "--provider", "ghidra", "--json"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertTrue(data.get("healthy"))
+
+    def test_rea_unc_guard(self) -> None:
+        proc = _run_cli("rea", "inspect", r"\\localhost\share\fake.exe")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("UNC path", proc.stderr)
+
+
+class TestManualGateReleaseWorkflow(unittest.TestCase):
+    def test_release_init_audit_pack_scripts_and_manual_publish_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_game = root / "FakeGame"
+            fake_game.mkdir()
+            exe_sha = _make_minimal_pe(fake_game / "SampleGame.exe", 0x8664, b"\x00d3d11.dll\x00")
+            (fake_game / "savegame.sav").write_text("player-save-data", encoding="utf-8")
+            (fake_game / "existing_cfg.ini").write_text("vanilla=1\n", encoding="utf-8")
+
+            games_root = root / "games"
+            init_ws = _run_cli(
+                "init",
+                "sample-game",
+                "--name",
+                "Sample Game",
+                "--game-dir",
+                str(fake_game),
+                "--games-root",
+                str(games_root),
+            )
+            self.assertEqual(init_ws.returncode, 0, init_ws.stderr)
+
+            # 1. Scaffold release staging
+            rel_init = _run_cli(
+                "release-init",
+                "sample-game",
+                "--version",
+                "1.0.0",
+                "--owner",
+                "testuser",
+                "--platform",
+                "Steam (PC)",
+                "--game-version",
+                "Build 12345",
+                "--games-root",
+                str(games_root),
+                "--json",
+            )
+            self.assertEqual(rel_init.returncode, 0, rel_init.stderr)
+            info = json.loads(rel_init.stdout)
+            self.assertEqual(info["repo_name"], "sample-game-vrmod")
+            rel_dir = Path(info["release_dir"])
+            repo_dir = Path(info["repo_dir"])
+            pkg_dir = Path(info["package_dir"])
+
+            # Verify default tested setup (RTX 5080 + Quest 3 + Virtual Desktop) and bilingual links
+            en_readme = (repo_dir / "README.md").read_text(encoding="utf-8")
+            zh_readme = (repo_dir / "README.zh-CN.md").read_text(encoding="utf-8")
+            self.assertIn("README.zh-CN.md", en_readme)
+            self.assertIn("README.md", zh_readme)
+            self.assertIn("RTX 5080", en_readme)
+            self.assertIn("Meta Quest 3", en_readme)
+            self.assertIn("Virtual Desktop", en_readme)
+            self.assertIn("RTX 5080", zh_readme)
+            self.assertTrue((pkg_dir / "Install_VR_Mod.bat").is_file())
+            self.assertTrue((pkg_dir / "Uninstall_VR_Mod.bat").is_file())
+            self.assertTrue((pkg_dir / "MANUAL_EN.md").is_file())
+            self.assertTrue((pkg_dir / "MANUAL_ZH.md").is_file())
+
+            # 2. Audit fails initially (missing screenshots & empty payload)
+            aud_fail = _run_cli("release-audit", "sample-game", "--games-root", str(games_root))
+            self.assertEqual(aud_fail.returncode, 1, aud_fail.stdout)
+            self.assertIn("readme_screenshots", aud_fail.stdout)
+            self.assertIn("package_structure", aud_fail.stdout)
+
+            # 3. Populate screenshots and payload
+            shots = repo_dir / "docs" / "screenshots"
+            for name in ("01-vr-world.png", "02-vr-interaction.png", "03-vr-menu.png"):
+                Image.fromarray(np.full((32, 32, 3), 90, dtype=np.uint8)).save(shots / name)
+            (pkg_dir / "payload" / "vr_mod.dll").write_bytes(b"mod-binary-payload")
+            (pkg_dir / "payload" / "vr_settings.cfg").write_text("snap_turn=45\n", encoding="utf-8")
+            (pkg_dir / "payload" / "existing_cfg.ini").write_text("modded=1\n", encoding="utf-8")
+
+            # Update manifest preserve_paths to test config preservation
+            mpath = pkg_dir / "manifest.json"
+            mdata = json.loads(mpath.read_text(encoding="utf-8"))
+            self.assertEqual(mdata["expected_exe"], "SampleGame.exe")
+            self.assertEqual(mdata["expected_exe_sha256"], exe_sha)
+            mdata["preserve_paths"] = ["vr_settings.cfg"]
+            mpath.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+
+            # 4. Inject dev jargon into README.md and verify purity check catches it
+            (repo_dir / "README.md").write_text(en_readme + "\nFixed BUG-001 with IDXGIKeyedMutex.\n", encoding="utf-8")
+            aud_leak = _run_cli("release-audit", "sample-game", "--games-root", str(games_root))
+            self.assertEqual(aud_leak.returncode, 1, aud_leak.stdout)
+            self.assertIn("readme_player_purity", aud_leak.stdout)
+
+            # Restore clean README.md -> audit passes (with WARN on pending permission)
+            (repo_dir / "README.md").write_text(en_readme, encoding="utf-8")
+            aud_ok = _run_cli("release-audit", "sample-game", "--games-root", str(games_root))
+            self.assertEqual(aud_ok.returncode, 0, aud_ok.stdout + aud_ok.stderr)
+            self.assertIn("VERDICT PASS", aud_ok.stdout)
+
+            # Audit with --require-permission MUST fail while RELEASE_PERMISSION.md is PENDING
+            aud_perm = _run_cli(
+                "release-audit",
+                "sample-game",
+                "--games-root",
+                str(games_root),
+                "--require-permission",
+            )
+            self.assertEqual(aud_perm.returncode, 1, aud_perm.stdout)
+            self.assertIn("human_permission_gate", aud_perm.stdout)
+
+            # 5. Pack release zip + .sha256
+            pack_proc = _run_cli("release-pack", "sample-game", "--games-root", str(games_root), "--json")
+            self.assertEqual(pack_proc.returncode, 0, pack_proc.stdout + pack_proc.stderr)
+            pack_info = json.loads(pack_proc.stdout)
+            zip_path = Path(pack_info["zip_path"])
+            sha_path = Path(pack_info["sha256_path"])
+            self.assertTrue(zip_path.is_file())
+            self.assertTrue(sha_path.is_file())
+            self.assertEqual(zip_path.name, "sample-game-vrmod-v1.0.0.zip")
+            self.assertEqual(hashlib.sha256(zip_path.read_bytes()).hexdigest(), pack_info["sha256"])
+
+            # 6. Extract built zip and test one-click install.ps1 + uninstall.ps1 end-to-end
+            extracted = root / "unzipped"
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(extracted)
+            pkg_extracted = extracted / "sample-game-vrmod-v1.0.0"
+            self.assertTrue((pkg_extracted / "Install_VR_Mod.bat").is_file())
+            self.assertTrue((pkg_extracted / "Uninstall_VR_Mod.bat").is_file())
+            self.assertTrue((pkg_extracted / "MANUAL_EN.md").is_file())
+            self.assertTrue((pkg_extracted / "MANUAL_ZH.md").is_file())
+
+            # First install
+            inst_proc = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_extracted / "scripts" / "install.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(inst_proc.returncode, 0, inst_proc.stdout + inst_proc.stderr)
+            self.assertTrue((fake_game / "vr_mod.dll").is_file())
+            self.assertTrue((fake_game / ".vrmod_installed_files.json").is_file())
+            self.assertEqual((fake_game / "existing_cfg.ini").read_text(encoding="utf-8"), "modded=1\n")
+
+            # Customize player config and reinstall -> player config must be preserved!
+            (fake_game / "vr_settings.cfg").write_text("snap_turn=30\n", encoding="utf-8")
+            reinst_proc = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_extracted / "scripts" / "install.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(reinst_proc.returncode, 0, reinst_proc.stdout + reinst_proc.stderr)
+            self.assertEqual((fake_game / "vr_settings.cfg").read_text(encoding="utf-8"), "snap_turn=30\n")
+
+            # Uninstall -> mod files gone, vanilla backup restored, saves & exe intact
+            uninst_proc = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_extracted / "scripts" / "uninstall.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(uninst_proc.returncode, 0, uninst_proc.stdout + uninst_proc.stderr)
+            self.assertFalse((fake_game / "vr_mod.dll").exists())
+            self.assertFalse((fake_game / "vr_settings.cfg").exists())
+            self.assertFalse((fake_game / ".vrmod_installed_files.json").exists())
+            self.assertEqual((fake_game / "existing_cfg.ini").read_text(encoding="utf-8"), "vanilla=1\n")
+            self.assertEqual((fake_game / "savegame.sav").read_text(encoding="utf-8"), "player-save-data")
+
+            # 7. Publish MUST fail closed without --confirm-human-approved and while PENDING
+            pub_no_flag = _run_cli("release-publish", "sample-game", "--games-root", str(games_root), "--dry-run")
+            self.assertEqual(pub_no_flag.returncode, 2, pub_no_flag.stdout + pub_no_flag.stderr)
+
+            pub_pending = _run_cli(
+                "release-publish",
+                "sample-game",
+                "--games-root",
+                str(games_root),
+                "--confirm-human-approved",
+                "--dry-run",
+            )
+            self.assertEqual(pub_pending.returncode, 2, pub_pending.stdout + pub_pending.stderr)
+
+            # Approve RELEASE_PERMISSION.md -> dry-run publish succeeds
+            perm_file = rel_dir / "RELEASE_PERMISSION.md"
+            perm_txt = perm_file.read_text(encoding="utf-8")
+            perm_txt = perm_txt.replace("Status: PENDING", "Status: APPROVED")
+            perm_txt = perm_txt.replace("Human confirmation date: TBD", "Human confirmation date: 2026-12-27")
+            perm_txt = perm_txt.replace("reviewed by human: no", "reviewed by human: yes")
+            perm_file.write_text(perm_txt, encoding="utf-8")
+
+            pub_dry = _run_cli(
+                "release-publish",
+                "sample-game",
+                "--games-root",
+                str(games_root),
+                "--confirm-human-approved",
+                "--dry-run",
+                "--json",
+            )
+            self.assertEqual(pub_dry.returncode, 0, pub_dry.stdout + pub_dry.stderr)
+            dry_info = json.loads(pub_dry.stdout)
+            self.assertTrue(dry_info["dry_run"])
+            self.assertEqual(dry_info["full_repo"], "testuser/sample-game-vrmod")
+            self.assertEqual(dry_info["tag"], "v1.0.0")
+
+    def test_chinese_patch_matching_audit_and_dual_hash_installer(self) -> None:
+        from vrmod_lib.release import match_chinese_patch_repo
+
+        repos = [
+            {"name": "off-peak-vrmod", "url": "https://github.com/me/off-peak-vrmod", "description": "Off-Peak VR Mod 汉化兼容"},
+            {"name": "off-peak-chs-patch", "url": "https://github.com/me/off-peak-chs-patch", "description": "Off-Peak 简体中文汉化补丁"},
+            {"name": "other-game-chs", "url": "https://github.com/me/other-game-chs", "description": "Other Game 汉化"},
+        ]
+        matched = match_chinese_patch_repo(repos, game_name="Off-Peak", slug="off-peak")
+        self.assertIsNotNone(matched)
+        self.assertEqual(matched["url"], "https://github.com/me/off-peak-chs-patch")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_game = root / "PatchGame"
+            fake_game.mkdir()
+            vanilla_sha = _make_minimal_pe(fake_game / "Hero.exe", 0x8664, b"\x00d3d11.dll\x00")
+            # Simulate a Chinese-patched EXE with a distinct SHA-256
+            patched_exe_bytes = (fake_game / "Hero.exe").read_bytes() + b"\x00ZH_PATCH_v1\x00"
+            patched_sha = hashlib.sha256(patched_exe_bytes).hexdigest()
+            (fake_game / "Hero.exe").write_bytes(patched_exe_bytes)
+            (fake_game / "zh_patch_strings.dat").write_text("汉化补丁原始数据", encoding="utf-8")
+
+            games_root = root / "games"
+            patch_url = "https://github.com/testuser/hero-chs-patch"
+            rel_init = _run_cli(
+                "release-init",
+                "hero-game",
+                "--name",
+                "Hero Game",
+                "--version",
+                "1.0.0",
+                "--owner",
+                "testuser",
+                "--exe-name",
+                "Hero.exe",
+                "--exe-sha256",
+                vanilla_sha,
+                "--zh-patch-name",
+                "Hero Game 简体中文汉化补丁 v1.0",
+                "--zh-patch-url",
+                patch_url,
+                "--zh-patch-exe-sha256",
+                patched_sha,
+                "--games-root",
+                str(games_root),
+                "--json",
+            )
+            self.assertEqual(rel_init.returncode, 0, rel_init.stderr)
+            info = json.loads(rel_init.stdout)
+            repo_dir = Path(info["repo_dir"])
+            pkg_dir = Path(info["package_dir"])
+
+            # Add required screenshots & payload
+            shots = repo_dir / "docs" / "screenshots"
+            for name in ("01-vr-world.png", "02-vr-interaction.png", "03-vr-menu.png"):
+                Image.fromarray(np.full((32, 32, 3), 100, dtype=np.uint8)).save(shots / name)
+            (pkg_dir / "payload" / "hero_vr.dll").write_bytes(b"vr-dll")
+            # Simulate overlapping file that VR mod layers on top of Chinese patch
+            (pkg_dir / "payload" / "zh_patch_strings.dat").write_text("vr-overlaid", encoding="utf-8")
+
+            # Audit passes and verifies chinese_patch_docs
+            aud_ok = _run_cli("release-audit", "hero-game", "--games-root", str(games_root))
+            self.assertEqual(aud_ok.returncode, 0, aud_ok.stdout + aud_ok.stderr)
+            self.assertIn("chinese_patch_docs", aud_ok.stdout)
+            self.assertIn("VERDICT PASS", aud_ok.stdout)
+
+            # Removing the patch URL from README.zh-CN.md must fail audit
+            zh_path = repo_dir / "README.zh-CN.md"
+            orig_zh = zh_path.read_text(encoding="utf-8")
+            zh_path.write_text(orig_zh.replace(patch_url, "no-link"), encoding="utf-8")
+            aud_bad = _run_cli("release-audit", "hero-game", "--games-root", str(games_root))
+            self.assertEqual(aud_bad.returncode, 1, aud_bad.stdout)
+            self.assertIn("chinese_patch_docs", aud_bad.stdout)
+            zh_path.write_text(orig_zh, encoding="utf-8")
+
+            # Installer must accept the Chinese-patched EXE SHA-256 (compatible_exe_sha256s)
+            inst_proc = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_dir / "scripts" / "install.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(inst_proc.returncode, 0, inst_proc.stdout + inst_proc.stderr)
+            self.assertIn("compatible patched edition", inst_proc.stdout)
+            self.assertTrue((fake_game / "hero_vr.dll").is_file())
+
+            # Uninstalling VR Mod restores the Chinese patch's original file cleanly
+            uninst_proc = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_dir / "scripts" / "uninstall.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(uninst_proc.returncode, 0, uninst_proc.stdout + uninst_proc.stderr)
+            self.assertFalse((fake_game / "hero_vr.dll").exists())
+            self.assertEqual((fake_game / "zh_patch_strings.dat").read_text(encoding="utf-8"), "汉化补丁原始数据")
+
+            # Unknown third EXE SHA-256 must STILL be rejected fail-closed
+            (fake_game / "Hero.exe").write_bytes(patched_exe_bytes + b"UNKNOWN_UPDATE")
+            inst_bad = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(pkg_dir / "scripts" / "install.ps1"),
+                    "-GameDir",
+                    str(fake_game),
+                    "-NonInteractive",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(inst_bad.returncode, 0, inst_bad.stdout + inst_bad.stderr)
+            self.assertIn("Unsupported game version", inst_bad.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
