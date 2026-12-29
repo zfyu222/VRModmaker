@@ -287,5 +287,5 @@ Write-Host "  1. Connect your VR headset and start your OpenXR runtime (Virtual 
 Write-Host "     请先连接 VR 头显并开启 OpenXR 运行时（Virtual Desktop / SteamVR / Quest Link）。"
 Write-Host "  2. Launch $gameName normally to play in VR."
 Write-Host "     像平时一样启动游戏即可进入 VR 模式。"
-Write-Host "  3. See MANUAL_EN.md / MANUAL_ZH.md for controls and comfort tips."
-Write-Host "     操作说明与防晕设置请查阅 MANUAL_EN.md / MANUAL_ZH.md。"
+Write-Host "  3. See README.txt / 使用说明.txt for controls and comfort tips."
+Write-Host "     操作说明与防晕设置请查阅 README.txt / 使用说明.txt。"

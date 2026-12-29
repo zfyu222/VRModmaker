@@ -1,6 +1,6 @@
 # {{GAME_NAME}} VR Mod — Player Manual (English)
 
-> For the Chinese manual, please open **`MANUAL_ZH.md`**.
+> For the Chinese manual, please open **`使用说明.txt`**.
 > **Unofficial Fan Mod** — Free, non-commercial, not affiliated with the original game developers or publisher.
 > Project Page: {{GITHUB_REPO_URL}} | Official Game Page: {{OFFICIAL_STORE_URL}}
 
@@ -41,8 +41,8 @@
 
 - `Install_VR_Mod.bat` — Double-click for one-click installation
 - `Uninstall_VR_Mod.bat` — Double-click for one-click uninstallation
-- `MANUAL_EN.md` — This English manual
-- `MANUAL_ZH.md` — Chinese manual (中文说明书)
+- `README.txt` — This English manual
+- `使用说明.txt` — Chinese manual (中文使用说明)
 - `LICENSE` & `THIRD_PARTY_NOTICES.txt` — Licensing and bundled open-source notices
 - `payload/` & `scripts/` — Mod files and installer scripts (used automatically; no manual copying needed)
 

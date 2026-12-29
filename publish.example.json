@@ -1,0 +1,17 @@
+{
+  "_comment": "Copy this file to publish.local.json (gitignored) to customize channels. Put secrets in Windows environment variables: VRMOD_REDDIT_CLIENT_ID, VRMOD_REDDIT_CLIENT_SECRET, VRMOD_REDDIT_USERNAME, VRMOD_REDDIT_PASSWORD, VRMOD_DISCORD_WEBHOOK_URL.",
+  "reddit": {
+    "enabled": true,
+    "subreddits": [
+      "flat2vr",
+      "pcvr",
+      "virtualreality"
+    ],
+    "flair": "",
+    "user_agent": "VRModmakerReleaseBot/1.0 (by /u/<your_reddit_username>)"
+  },
+  "discord": {
+    "enabled": true,
+    "username": "VRModmaker Releases"
+  }
+}

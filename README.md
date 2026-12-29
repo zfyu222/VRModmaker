@@ -14,8 +14,9 @@
 VRModmaker/
 ├── AGENTS.md / CLAUDE.md       # AI Agent 入口指令与标准流水线
 ├── vrmod.py                    # 纯 CLI 编排器（Python 标准库）
-├── vrmod_lib/                  # 检测、脚手架、Playbook 检索、RE 工具箱、运行与校验模块
+├── vrmod_lib/                  # 检测、脚手架、Playbook 检索、RE 工具箱、校验、GitHub 发布与社区宣发模块
 ├── tools.json                  # 外部逆向工具箱索引（复用 D:\StaticHanHua\Tools，不复制大文件）
+├── publish.example.json        # Reddit / Discord 宣发频道配置模板（复制为 gitignored 的 publish.local.json）
 ├── .mcp.json / .codex/config.toml # 工作区 REA + Ghidra MCP 配置
 ├── .agents/skills/             # 8 个模块化 Skill（含 vr-game-design，同步镜像至 .claude/skills/）
 ├── .claude/skills/             # Claude Code 镜像 Skill 目录
@@ -124,12 +125,12 @@ powershell -ExecutionPolicy Bypass -File scripts/build_native.ps1 -Arch all
 
 - **GitHub 仓库统一命名**：`<游戏英文名>-vrmod`（小写短横线，如 `off-peak-vrmod`）。
 - **面向普通玩家的双语 README**：默认英文 `README.md`（顶部链接至中文 `README.zh-CN.md`，双向互链），包含项目简介、游戏介绍、VR 实机功能截图（`docs/screenshots/`）、VR 适配性功能、适配的游戏平台与版本号、测试设备与方法（默认 `NVIDIA GeForce RTX 5080 + Meta Quest 3 + Virtual Desktop`）以及安装卸载方法；**不写底层技术细节与开发修 Bug 过程**（技术与设计细节另放其他文档）。
-- **玩家压缩包（`<游戏英文名>-vrmod-v<版本号>.zip` + `.sha256`）**：内置双击一键安装脚本（`Install_VR_Mod.bat`）、双击一键卸载脚本（`Uninstall_VR_Mod.bat`）以及中英文双语离线说明书（`MANUAL_EN.md` / `MANUAL_ZH.md`）。
+- **玩家压缩包（`<游戏英文名>-vrmod-v<版本号>.zip` + `.sha256`）**：内置双击一键安装脚本（`Install_VR_Mod.bat`）、双击一键卸载脚本（`Uninstall_VR_Mod.bat`）以及中英文双语离线使用说明（`README.txt` / `使用说明.txt`）。
 
 - **双语（英文 + 简体中文）与汉化补丁兼容规范（开发与发布通用）**：
   - 无论游戏是**自带官方中文**还是通过**汉化补丁**支持中文，VR Mod 内所有新增文字（VR 菜单、设置项、按键提示、浮空引导、随身 HUD 标签等）都必须同时支持**英文 + 简体中文**（含可靠的中文字体回退，杜绝方块字），并**在运行时自动识别玩家当前是英文版还是中文/汉化版**动态切换（同时保留 `language = auto | en | zh` 手动覆盖项）。
   - 对于依赖汉化补丁的游戏，依赖方向固定为 **VR Mod 叠加在汉化补丁之上（先安装汉化补丁，再安装 VR Mod）**；单一 VR Mod 必须同时兼容英文原版与汉化版。
-  - 在中文说明（`README.zh-CN.md` / `MANUAL_ZH.md`）中需写明兼容的汉化补丁名称、安装顺序（先汉化后 VR Mod）与下载地址（通过 `--find-zh-patch` 优先检索作者自己的 GitHub 仓库匹配汉化补丁地址）。
+  - 在中文说明（`README.zh-CN.md` / `使用说明.txt`）中需写明兼容的汉化补丁名称、安装顺序（先汉化后 VR Mod）与下载地址（通过 `--find-zh-patch` 优先检索作者自己的 GitHub 仓库匹配汉化补丁地址）。
 
 ```powershell
 # 1. 生成发布暂存区（games/<slug>/release/，门禁默认 PENDING；--find-zh-patch 自动检索自己 GitHub 仓库中的汉化补丁）
@@ -146,6 +147,13 @@ powershell -ExecutionPolicy Bypass -File scripts/build_native.ps1 -Arch all
 # 5. 仅在人类明确确认发布（将 RELEASE_PERMISSION.md 改为 APPROVED）后预览并发布至 GitHub
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved --dry-run
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved
+
+# 6. （可选，同样受人工门禁控制）生成并发送 Reddit / Discord / Flat2VR / Steam 指南 / B 站宣发文案
+#    密钥请通过环境变量 VRMOD_REDDIT_* / VRMOD_DISCORD_WEBHOOK_URL 提供（频道可复制 publish.example.json -> publish.local.json）
+.venv\Scripts\python.exe vrmod.py release-promo --check-config
+.venv\Scripts\python.exe vrmod.py release-promo <slug>
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved --dry-run
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved
 ```
 
 ### 7. 运行工作流自检

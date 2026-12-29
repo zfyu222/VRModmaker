@@ -865,6 +865,16 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             self.assertTrue((pkg_dir / "Uninstall_VR_Mod.bat").is_file())
             self.assertTrue((pkg_dir / "README.txt").is_file())
             self.assertTrue((pkg_dir / "使用说明.txt").is_file())
+            for chk_p in (
+                repo_dir / "README.md",
+                repo_dir / "README.zh-CN.md",
+                pkg_dir / "README.txt",
+                pkg_dir / "使用说明.txt",
+                pkg_dir / "scripts" / "install.ps1",
+            ):
+                chk_txt = chk_p.read_text(encoding="utf-8")
+                self.assertNotIn("MANUAL_EN.md", chk_txt, f"Stale MANUAL_EN.md in {chk_p.name}")
+                self.assertNotIn("MANUAL_ZH.md", chk_txt, f"Stale MANUAL_ZH.md in {chk_p.name}")
 
             # 2. Audit fails initially (missing screenshots & empty payload)
             aud_fail = _run_cli("release-audit", "sample-game", "--games-root", str(games_root))
@@ -1174,6 +1184,145 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             )
             self.assertNotEqual(inst_bad.returncode, 0, inst_bad.stdout + inst_bad.stderr)
             self.assertIn("Unsupported game version", inst_bad.stdout)
+
+    def test_release_promo_prepare_gate_and_mock_reddit_discord(self) -> None:
+        from vrmod_lib.promo import check_promo_config, mask_webhook_url, post_to_discord, post_to_reddit, prepare_promo_bundle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            games_root = root / "games"
+            fake_game = root / "MyGame"
+            _make_minimal_pe(fake_game / "MyGame.exe", 0x8664, b"\x00d3d11.dll\x00")
+            self.assertEqual(
+                _run_cli("init", "my-game", "--name", "My Game", "--game-dir", str(fake_game), "--games-root", str(games_root)).returncode,
+                0,
+            )
+            self.assertEqual(
+                _run_cli(
+                    "release-init",
+                    "my-game",
+                    "--version",
+                    "1.0.0",
+                    "--owner",
+                    "testuser",
+                    "--platform",
+                    "Steam (PC)",
+                    "--game-version",
+                    "v1.0",
+                    "--games-root",
+                    str(games_root),
+                ).returncode,
+                0,
+            )
+            rel_dir = games_root / "my-game" / "release"
+            shots_dir = rel_dir / "repo" / "docs" / "screenshots"
+            shots_dir.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(np.full((32, 32, 3), 120, dtype=np.uint8)).save(shots_dir / "vr_01.png")
+            dist_dir = rel_dir / "dist"
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            (dist_dir / "my-game-vrmod-v1.0.0.zip.sha256").write_text("abc123def456  my-game-vrmod-v1.0.0.zip\n", encoding="utf-8")
+
+            # 1. Prepare promo bundle works without permission and auto-reads owner from RELEASE_PERMISSION.md
+            prep = prepare_promo_bundle(rel_dir)
+            self.assertEqual(prep["repo_url"], "https://github.com/testuser/my-game-vrmod")
+            promo_dir = Path(prep["promo_dir"])
+            for fn in (
+                "reddit_post.json",
+                "reddit_post.md",
+                "discord_payload.json",
+                "flat2vr_discord.md",
+                "steam_guide_en.bbcode",
+                "bilibili_zh.md",
+            ):
+                self.assertTrue((promo_dir / fn).is_file(), f"Missing promo file: {fn}")
+            self.assertIn("abc123def456", (promo_dir / "reddit_post.md").read_text(encoding="utf-8"))
+            self.assertIn("raw.githubusercontent.com/testuser/my-game-vrmod/main/docs/screenshots/vr_01.png", (promo_dir / "discord_payload.json").read_text(encoding="utf-8"))
+
+            # 2. Manual gate blocks posting while PENDING or without --confirm-human-approved
+            with self.assertRaises(ValueError):
+                post_to_reddit(rel_dir, confirm_human_approved=False, dry_run=True)
+            with self.assertRaises(ValueError):
+                post_to_discord(rel_dir, confirm_human_approved=True, dry_run=True)
+
+            # Approve permission
+            perm_p = rel_dir / "RELEASE_PERMISSION.md"
+            perm_p.write_text(perm_p.read_text(encoding="utf-8").replace("Status: PENDING", "Status: APPROVED"), encoding="utf-8")
+
+            # 3. Local config + secret masking
+            cfg_p = root / "publish.local.json"
+            cfg_p.write_text(
+                json.dumps(
+                    {
+                        "reddit": {
+                            "enabled": True,
+                            "client_id": "cid123",
+                            "client_secret": "csec456",
+                            "username": "alice",
+                            "password": "pw",
+                            "subreddits": ["flat2vr", "pcvr"],
+                        },
+                        "discord": {
+                            "enabled": True,
+                            "webhook_urls": ["https://discord.com/api/webhooks/111222333/supersecrettoken9999"],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            chk = check_promo_config(cfg_p)
+            self.assertTrue(chk["reddit"]["ready"])
+            self.assertTrue(chk["discord"]["ready"])
+            self.assertNotIn("supersecrettoken", json.dumps(chk))
+            self.assertEqual(mask_webhook_url("https://discord.com/api/webhooks/111222333/supersecrettoken9999"), "https://discord.com/api/webhooks/111222333/****9999")
+
+            # 4. Dry-run succeeds without network
+            r_dry = post_to_reddit(rel_dir, confirm_human_approved=True, dry_run=True, config_path=cfg_p)
+            d_dry = post_to_discord(rel_dir, confirm_human_approved=True, dry_run=True, config_path=cfg_p)
+            self.assertTrue(r_dry["dry_run"] and r_dry["credentials_ready"])
+            self.assertTrue(d_dry["dry_run"] and d_dry["credentials_ready"])
+
+            # 5. Mocked Reddit OAuth2 + submit across 2 subreddits
+            reddit_calls: list[tuple[str, bytes, dict[str, str]]] = []
+
+            def fake_reddit_http(url: str, body: bytes, headers: dict[str, str], _timeout: float) -> tuple[int, str]:
+                reddit_calls.append((url, body, headers))
+                if "access_token" in url:
+                    return 200, json.dumps({"access_token": "tok_xyz"})
+                return 200, json.dumps({"json": {"errors": [], "data": {"url": "https://reddit.com/r/flat2vr/comments/1", "id": "t3_1"}}})
+
+            r_live = post_to_reddit(
+                rel_dir,
+                confirm_human_approved=True,
+                dry_run=False,
+                config_path=cfg_p,
+                delay_sec=0.0,
+                http_post=fake_reddit_http,
+            )
+            self.assertTrue(r_live["ok"])
+            self.assertEqual(len(r_live["results"]), 2)
+            self.assertEqual(len(reddit_calls), 3)  # 1 token + 2 submits
+            self.assertIn("Basic ", reddit_calls[0][2]["Authorization"])
+            self.assertEqual(reddit_calls[1][2]["Authorization"], "bearer tok_xyz")
+
+            # 6. Mocked Discord Webhook Embed post
+            discord_calls: list[tuple[str, bytes, dict[str, str]]] = []
+
+            def fake_discord_http(url: str, body: bytes, headers: dict[str, str], _timeout: float) -> tuple[int, str]:
+                discord_calls.append((url, body, headers))
+                return 200, json.dumps({"id": "987654321"})
+
+            d_live = post_to_discord(
+                rel_dir,
+                confirm_human_approved=True,
+                dry_run=False,
+                config_path=cfg_p,
+                http_post=fake_discord_http,
+            )
+            self.assertTrue(d_live["ok"])
+            self.assertEqual(d_live["results"][0]["message_id"], "987654321")
+            self.assertTrue(discord_calls[0][0].endswith("?wait=true"))
+            sent_json = json.loads(discord_calls[0][1].decode("utf-8"))
+            self.assertEqual(len(sent_json["embeds"]), 1)
 
 
 if __name__ == "__main__":

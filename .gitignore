@@ -51,5 +51,7 @@ signatures/
 *.pak
 *.exe.bak
 
-# Local machine overrides for external RE tool paths
+# Local machine overrides for external RE tool paths & social publishing channels/secrets
 tools.local.json
+publish.local.json
+.env.local

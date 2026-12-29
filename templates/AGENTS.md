@@ -29,7 +29,7 @@ All commands below assume you run from the repo root (`../..`) or pass absolute 
 8. **Respect anti-cheat and publisher scope.** Never attempt to bypass anti-cheat or DRM. Record publisher guidance and user scope in `RESEARCH.md`.
 9. **Teleport must preserve collisions, unconditional `S_before \ S_after` `Trigger Exit`, and interaction distance invariants.** Never implement VR teleport as a raw coordinate warp that drops `OnTriggerExit` or filters `EXIT` through a narrow name allowlist (which leaves exterior maps culled, BGM tracks stacked, or distant NPCs armed 180 m away). Always emit symmetric `Exit` on all left volumes, enforce a distance guard on synthetic input hooks, sweep 100% of key progression items with squeeze-tremor jitter, and run a continuous cross-zone state-leak regression.
 10. **One run owns the game install.** Remove temporary injected DLLs/hooks after each test run, even on failure.
-10. **Bilingual (English + Chinese) mod UI & localization-patch coexistence.** Whenever this game supports Chinese (either official Chinese OR a Chinese localization patch), **every newly added text element inside the VR mod** (VR menus, settings, tooltips, floating prompts, diegetic labels) MUST support **both English and Simplified Chinese** with reliable CJK font rendering and **auto-detect the active language/edition at runtime** (plus an optional `language = auto | en | zh` live config override). When a Chinese localization patch exists, the VR Mod **depends on / layers on top of the localization patch** (install order: Chinese patch first → VR Mod second) while remaining 100% compatible with the unpatched English edition in a single build.
+11. **Bilingual (English + Chinese) mod UI & localization-patch coexistence.** Whenever this game supports Chinese (either official Chinese OR a Chinese localization patch), **every newly added text element inside the VR mod** (VR menus, settings, tooltips, floating prompts, diegetic labels) MUST support **both English and Simplified Chinese** with reliable CJK font rendering and **auto-detect the active language/edition at runtime** (plus an optional `language = auto | en | zh` live config override). When a Chinese localization patch exists, the VR Mod **depends on / layers on top of the localization patch** (install order: Chinese patch first → VR Mod second) while remaining 100% compatible with the unpatched English edition in a single build.
 
 ## Workflow commands
 
@@ -62,11 +62,12 @@ All commands below assume you run from the repo root (`../..`) or pass absolute 
 ..\..\.venv\Scripts\python.exe ..\..\vrmod.py verify-stereo upright_check mirror.png left.png --half left
 
 # Manual-gate GitHub Release (ONLY after explicit human confirmation!)
-..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-init {{GAME_SLUG}} --version 1.0.0 --owner <github-user>
+..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-init {{GAME_SLUG}} --version 1.0.0 --owner <github-user> --find-zh-patch
 ..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-audit {{GAME_SLUG}}
 ..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-pack {{GAME_SLUG}}
 ..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-publish {{GAME_SLUG}} --confirm-human-approved --dry-run
 ..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-publish {{GAME_SLUG}} --confirm-human-approved
+..\..\.venv\Scripts\python.exe ..\..\vrmod.py release-promo {{GAME_SLUG}}
 ```
 
 ## Available skills (in `../../.agents/skills/` and `../../.claude/skills/`)
@@ -76,6 +77,6 @@ All commands below assume you run from the repo root (`../..`) or pass absolute 
 - `vr-playbook-lookup`: targeted lookup in `vendor/vr-modding-playbook`, `vrframework`, `xr-sim`, `xr-tape`, and RE MCP tools.
 - `vr-controls-design`: camera ownership, input mappings, and interaction patterns per game archetype.
 - `vr-mod-test-harness`: eye checks, scripted driver, trace queries, performance A/B, and rendering compatibility gates.
-- `vr-feedback-loop`: text/log/trace playtest loop, early 5-min headset look, bug triage, 3-attempt stall breaker, and shared guards.
+- `vr-feedback-loop`: final end-to-end human acceptance handoff, text/log/trace feedback loop, bug triage, 3-attempt stall breaker, and shared guards.
 - `vr-mod-game-patches`: build pinning, address tables, binary-diff porting, and live hook validation.
 - `vr-mod-release`: clean packaging, audit checklist, and public-repo hygiene.

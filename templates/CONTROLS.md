@@ -47,9 +47,10 @@ Any nausea-inducing defect is **Severity 1** and preempts new features (`vr-feed
 
 ### Locomotion, turning & posture
 - [ ] Comfort-first defaults enabled (snap turn with configurable angle, smooth turn optional)
-- [ ] Locomotion direction selectable (head- or controller-relative); teleport where appropriate
+- [ ] Locomotion direction selectable (head- or controller-relative); teleport where appropriate (preserving collisions, unconditional `S_before \ S_after` `Trigger Exit` symmetry, and interaction distance guards)
 - [ ] Optional comfort vignette / tunneling during artificial motion or vehicle turns
 - [ ] Seated and standing/roomscale height offset + recenter binding supported
+- [ ] OpenXR `grip/pose` hand ergonomics verified (vertical handshake grip — thumbs `+Y`, palms inward, natural curved fingers, wrist UI on inner wrist — never flat palm-down "spatula" hands)
 
 ### UI, HUD & spatial audio
 - [ ] Zero-depth screen-space HUD eliminated (converted to world/body-anchored, depth-offset layer, or floating panel)
@@ -66,4 +67,5 @@ Record every threshold, offset, deadzone, and handedness setting as a live confi
 - Snap turn increment / smooth turn speed: TBD
 - Vignette strength / fade behavior: TBD
 - Body zone / holster calibration offsets (if T3+): TBD
+- Hand pose tuning (`HandRollOffsetDeg` / `HandPitchOffsetDeg`, if T3+): TBD
 - Mod UI language (`auto | en | zh`, default `auto` following English vs. official Chinese / Chinese patch): TBD

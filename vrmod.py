@@ -15,6 +15,12 @@ from vrmod_lib.graphics_check import evaluate_bridge_log, format_graphics_report
 from vrmod_lib.paths import DEFAULT_GAMES_DIR
 from vrmod_lib.pe_detect import detect_game, format_detect_markdown
 from vrmod_lib.playbook import format_lookup_text, lookup_playbook
+from vrmod_lib.promo import (
+    check_promo_config,
+    post_to_discord,
+    post_to_reddit,
+    prepare_promo_bundle,
+)
 from vrmod_lib.release import (
     DEFAULT_TESTED_CONNECTION,
     DEFAULT_TESTED_GPU,
@@ -323,6 +329,87 @@ def _cmd_release_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_release_promo(args: argparse.Namespace) -> int:
+    cfg_path = Path(args.config) if args.config else None
+    if args.check_config:
+        status = check_promo_config(cfg_path)
+        if args.json:
+            print(json.dumps(status, indent=2, ensure_ascii=False))
+        else:
+            r = status["reddit"]
+            d = status["discord"]
+            print(f"Promo config: {status['config_path']} ({'found' if status['config_exists'] else 'using env/defaults'})")
+            print(f"  Reddit : {'READY' if r['ready'] else 'MISSING ' + ', '.join(r['missing'])} | user={r['username']} | subs={', '.join(r['subreddits'])}")
+            print(f"  Discord: {'READY' if d['ready'] else 'MISSING ' + ', '.join(d['missing'])} | webhooks={d['webhook_count']} ({', '.join(d['webhooks_masked']) or 'none'})")
+        return 0 if (status["reddit"]["ready"] or status["discord"]["ready"]) else 1
+
+    if not args.slug:
+        raise ValueError("Provide a game <slug> (or pass --check-config to inspect Reddit/Discord credentials).")
+
+    rel_dir = _resolve_release_dir(args.slug, args.games_root, args.release_dir)
+    subs = [s.strip() for s in args.subreddits.split(",") if s.strip()] if args.subreddits else None
+
+    do_post_reddit = bool(args.post_reddit or args.post_all)
+    do_post_discord = bool(args.post_discord or args.post_all)
+    out: dict[str, object] = {}
+
+    if args.prepare or (not do_post_reddit and not do_post_discord):
+        prep = prepare_promo_bundle(
+            rel_dir,
+            owner=args.owner,
+            subreddits=subs,
+            config_path=cfg_path,
+            force=not args.no_overwrite,
+        )
+        out["prepare"] = prep
+        if not args.json:
+            print(f"Prepared promo bundle: {prep['promo_dir']}")
+            for wf in prep["written_files"]:
+                print(f"  + {Path(wf).name}")
+
+    rc = 0
+    if do_post_reddit:
+        r_res = post_to_reddit(
+            rel_dir,
+            confirm_human_approved=args.confirm_human_approved,
+            dry_run=args.dry_run,
+            subreddits_override=subs,
+            config_path=cfg_path,
+        )
+        out["reddit"] = r_res
+        if not r_res.get("dry_run") and not r_res.get("ok"):
+            rc = 1
+        if not args.json:
+            if r_res.get("dry_run"):
+                print(f"[DRY-RUN] Reddit ready={r_res['credentials_ready']} | subs={', '.join(r_res['subreddits'])} | title={r_res['title']}")
+            else:
+                for item in r_res["results"]:
+                    tag = "OK" if item["ok"] else "FAIL"
+                    print(f"  [Reddit r/{item['subreddit']}] {tag}: {item.get('url') or item.get('error')}")
+
+    if do_post_discord:
+        d_res = post_to_discord(
+            rel_dir,
+            confirm_human_approved=args.confirm_human_approved,
+            dry_run=args.dry_run,
+            config_path=cfg_path,
+        )
+        out["discord"] = d_res
+        if not d_res.get("dry_run") and not d_res.get("ok"):
+            rc = 1
+        if not args.json:
+            if d_res.get("dry_run"):
+                print(f"[DRY-RUN] Discord ready={d_res['credentials_ready']} | webhooks={len(d_res['webhooks_masked'])} | embed={d_res['embed_title']}")
+            else:
+                for item in d_res["results"]:
+                    tag = "OK" if item["ok"] else "FAIL"
+                    print(f"  [Discord {item['webhook']}] {tag}: {item.get('message_id') or item.get('error')}")
+
+    if args.json:
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+    return rc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vrmod.py",
@@ -554,6 +641,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_rpub.add_argument("--dry-run", action="store_true", help="Validate gates and print planned GitHub publish steps without pushing.")
     p_rpub.add_argument("--json", action="store_true", help="Print JSON output.")
     p_rpub.set_defaults(func=_cmd_release_publish)
+
+    p_rpro = sub.add_parser(
+        "release-promo",
+        help="Generate Reddit/Discord/Steam/Bilibili promo assets and (with manual gate) post via official Reddit OAuth2 & Discord Webhooks.",
+    )
+    p_rpro.add_argument("slug", nargs="?", help="Game workspace slug (optional when using --check-config).")
+    p_rpro.add_argument("--check-config", action="store_true", help="Check Reddit & Discord credential/config readiness (secret-safe).")
+    p_rpro.add_argument("--prepare", action="store_true", help="Generate/refresh release/promo/ files without posting.")
+    p_rpro.add_argument("--post-reddit", action="store_true", help="MANUAL-GATE: submit self-post to configured subreddits via Reddit OAuth2 API.")
+    p_rpro.add_argument("--post-discord", action="store_true", help="MANUAL-GATE: post rich embed to configured Discord Webhook URL(s).")
+    p_rpro.add_argument("--post-all", action="store_true", help="MANUAL-GATE: post to both Reddit and Discord.")
+    p_rpro.add_argument("--subreddits", help="Comma-separated subreddit override (e.g. flat2vr,pcvr,virtualreality).")
+    p_rpro.add_argument("--owner", help="Optional GitHub owner override for promo links.")
+    p_rpro.add_argument("--config", help="Optional path to publish.local.json override.")
+    p_rpro.add_argument("--games-root", help="Override games root directory.")
+    p_rpro.add_argument("--release-dir", help="Override release staging directory.")
+    p_rpro.add_argument("--no-overwrite", action="store_true", help="Keep manually edited promo files instead of overwriting.")
+    p_rpro.add_argument(
+        "--confirm-human-approved",
+        action="store_true",
+        help="Required confirmation flag for --post-reddit / --post-discord / --post-all.",
+    )
+    p_rpro.add_argument("--dry-run", action="store_true", help="Preview Reddit/Discord targets and readiness without sending HTTP requests.")
+    p_rpro.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_rpro.set_defaults(func=_cmd_release_promo)
 
     return parser
 

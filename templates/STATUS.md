@@ -32,7 +32,7 @@ Updated: {{DATE}}
 - Minimum capabilities: unknown
 - Real-runtime graphics & gamma gate (`verify-graphics --strict-real-runtime` + `verify-gamma`): pending (`SINGLETHREADED=0`, `MultithreadProtected=1`, `adapterLuid` match, `srgb_blit_parity`, cached SRVs, concurrency probe, VR-vs-flat gamma parity)
 - Locomotion, off-center turn & eye-height gate (`verify-controls --require-offcenter-turn`): pending (walk `dot >= 0.90` across `>=90°` turns, `|cam_y - orig_cam_y| <= 0.15 m`, startup-transient stability, off-center turn shift `<= 0.08 m`, menu button outcomes)
-- Scene sweep, hand symmetry, 6-DOF decoupling & visual audit gate (`verify-scene-audit --require-visual-captures [--require-6dof-decoupling]`): pending (all collectible families static-batch/proxy audited, every trigger mechanism tested, floating UI `scrimDist > txtDist`, L/R hand parity, body-zone overlap priority, true 6-DOF weapon/aim decoupling when applicable, 5-category visual captures inspected)
+- Scene sweep, hand symmetry, 6-DOF decoupling & visual audit gate (`verify-scene-audit --require-visual-captures [--require-6dof-decoupling]`): pending (all collectible families static-batch/proxy audited, every trigger mechanism tested, teleport `S_before \ S_after` exit symmetry + cross-zone playthrough clean, floating UI `scrimDist > txtDist`, L/R hand parity + ergonomic `grip/pose` hand visuals, body-zone overlap priority, true 6-DOF weapon/aim decoupling when applicable, 5-category visual captures inspected)
 - Combinations tested: none yet (mark each row `tested | experimental | untested | unsupported`)
 - Unsupported settings & fallback: TBD
 
@@ -53,6 +53,7 @@ Every implemented T1–T4 feature must map to a live automated verification pass
 - Matched A/B runs: none yet
 - Package audit (`release-audit`): not packaged
 - GitHub release (`<english-name>-vrmod`, manual-gate only): `NOT STARTED` (waits for explicit human approval after headset acceptance)
+- Social announcement (`release-promo`, optional manual-gate): `NOT STARTED`
 
 ## Waiting on the human
 

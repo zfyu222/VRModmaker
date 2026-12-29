@@ -1,6 +1,6 @@
 # {{GAME_NAME}} VR Mod — 玩家使用说明书（简体中文）
 
-> 如需英文说明书，请打开 **`MANUAL_EN.md`**。
+> 如需英文说明书，请打开 **`README.txt`**。
 > **非官方粉丝自制 Mod** — 免费、非商业，与游戏原开发商或发行商无关。
 > 项目主页：{{GITHUB_REPO_URL}} | 游戏官方页面：{{OFFICIAL_STORE_URL}}
 
@@ -45,8 +45,8 @@
 
 - `Install_VR_Mod.bat` — 双击一键安装 VR Mod
 - `Uninstall_VR_Mod.bat` — 双击一键卸载 VR Mod
-- `MANUAL_ZH.md` — 本中文说明书
-- `MANUAL_EN.md` — 英文说明书（English Manual）
+- `使用说明.txt` — 本中文使用说明
+- `README.txt` — 英文使用说明（English Manual）
 - `LICENSE` 与 `THIRD_PARTY_NOTICES.txt` — 开源协议与第三方声明
 - `payload/` 与 `scripts/` — Mod 本体与安装脚本（由一键脚本自动调用，无需手动复制）
 

@@ -76,7 +76,7 @@ Other OpenXR-compatible PCVR headsets (such as Valve Index, PICO, PSVR2 PC Adapt
 1. Double-click **`Uninstall_VR_Mod.bat`** from the extracted mod folder.
 2. The script removes only the VR mod files and verifies that your original flat-screen game is cleanly restored. Your save games are never deleted.
 
-Bilingual offline manuals (`MANUAL_EN.md` and `MANUAL_ZH.md`) are also included inside the zip package.
+Bilingual offline install & usage manuals (`README.txt` and `使用说明.txt`) are also included inside the zip package.
 
 ## Quick Controls & Comfort Guide
 

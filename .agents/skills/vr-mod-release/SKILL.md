@@ -85,7 +85,21 @@ Always ship a companion `.sha256` checksum file alongside the zip on GitHub Rele
 #    Preview first with --dry-run, then publish to GitHub:
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved --dry-run
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved
+
+# 7. Optional social announcement (Reddit OAuth2 + Discord Webhooks + ready-to-paste Flat2VR/Steam/Bilibili copy):
+#    Configure env vars (VRMOD_REDDIT_CLIENT_ID/SECRET/USERNAME/PASSWORD, VRMOD_DISCORD_WEBHOOK_URL)
+#    and optional gitignored publish.local.json (copy from publish.example.json).
+.venv\Scripts\python.exe vrmod.py release-promo --check-config
+.venv\Scripts\python.exe vrmod.py release-promo <slug>
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved --dry-run
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved
 ```
+
+### 5. Optional Social Announcement Bundle (`release-promo`, Manual-Gate Only)
+- `vrmod.py release-promo <slug>` generates 6 ready-to-use promo assets under `games/<slug>/release/promo/`:
+  `reddit_post.json`, `reddit_post.md`, `discord_payload.json`, `flat2vr_discord.md`, `steam_guide_en.bbcode`, and `bilibili_zh.md`.
+- Live posting (`--post-reddit`, `--post-discord`, `--post-all`) enforces the exact same fail-closed manual gate as `release-publish` (`RELEASE_PERMISSION.md` = `APPROVED` + `--confirm-human-approved`).
+- Store secrets ONLY in Windows environment variables (`VRMOD_REDDIT_*`, `VRMOD_DISCORD_WEBHOOK_URL`) or gitignored `publish.local.json` (never commit tokens or webhook URLs).
 
 ---
 
