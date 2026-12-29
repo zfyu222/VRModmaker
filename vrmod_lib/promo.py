@@ -201,6 +201,45 @@ def check_promo_config(config_path: Path | None = None) -> dict[str, Any]:
     }
 
 
+def _md_to_bbcode(text: str) -> str:
+    """Convert inline Markdown (**bold**, `code`) into Steam BBCode."""
+    out = re.sub(r"\*\*(.+?)\*\*", r"[b]\1[/b]", text)
+    out = re.sub(r"`([^`]+)`", r"[code]\1[/code]", out)
+    return out
+
+
+def _detect_steam_appid(release_dir: Path, manifest: dict[str, Any]) -> str:
+    """Auto-detect Steam AppID from manifest, README store URL, or Steam appmanifest_*.acf."""
+    direct = str(manifest.get("steam_appid") or "").strip()
+    if direct.isdigit():
+        return direct
+    for doc_name in ("README.md", "README.zh-CN.md"):
+        doc_p = release_dir / "repo" / doc_name
+        if doc_p.is_file():
+            m = re.search(r"store\.steampowered\.com/app/(\d+)", doc_p.read_text(encoding="utf-8", errors="ignore"))
+            if m:
+                return m.group(1)
+    tp = release_dir.parent / "TARGET_PROFILE.md"
+    if tp.is_file():
+        m_dir = re.search(r"Game directory:\s*`([^`]+)`", tp.read_text(encoding="utf-8", errors="ignore"))
+        if m_dir:
+            gdir = Path(m_dir.group(1).strip())
+            if gdir.parent.name.lower() == "common" and gdir.parent.parent.name.lower() == "steamapps":
+                steamapps = gdir.parent.parent
+                target_folder = gdir.name.lower()
+                for acf in steamapps.glob("appmanifest_*.acf"):
+                    try:
+                        txt = acf.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        continue
+                    m_inst = re.search(r'"installdir"\s+"([^"]+)"', txt)
+                    if m_inst and m_inst.group(1).strip().lower() == target_folder:
+                        m_id = re.search(r'"appid"\s+"(\d+)"', txt)
+                        if m_id:
+                            return m_id.group(1)
+    return ""
+
+
 def _extract_feature_bullets(md_path: Path, limit: int = 6) -> list[str]:
     """Extract top player-facing feature bullet lines from a README without code/tech noise."""
     if not md_path.is_file():
@@ -272,11 +311,23 @@ def prepare_promo_bundle(
     # Collect showcase screenshot raw GitHub URLs
     shots_dir = rel / "repo" / "docs" / "screenshots"
     shot_files = (
-        sorted(p.name for p in shots_dir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
+        sorted(p.name for p in shots_dir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"})
         if shots_dir.is_dir()
         else []
     )
     shot_urls = [f"https://raw.githubusercontent.com/{resolved_owner}/{repo_name}/main/docs/screenshots/{fn}" for fn in shot_files]
+
+    # Optional published YouTube showcase video (written by `vrmod.py release-media --upload-youtube`)
+    yt_pub_file = rel / "media" / "youtube_published.json"
+    yt_url = ""
+    yt_video_id = ""
+    if yt_pub_file.is_file():
+        try:
+            yt_pub = json.loads(yt_pub_file.read_text(encoding="utf-8-sig"))
+            yt_url = str(yt_pub.get("url") or "").strip()
+            yt_video_id = str(yt_pub.get("video_id") or "").strip()
+        except Exception:
+            pass
 
     en_bullets = _extract_feature_bullets(rel / "repo" / "README.md", limit=6)
     zh_bullets = _extract_feature_bullets(rel / "repo" / "README.zh-CN.md", limit=6)
@@ -301,6 +352,7 @@ def prepare_promo_bundle(
         f"**Download & Details:**\n"
         f"- GitHub Repository: {repo_url}\n"
         f"- Direct Release ({zip_name}): {release_url}\n"
+        + (f"- Gameplay Showcase Video (YouTube): {yt_url}\n" if yt_url else "")
         + (f"- ZIP SHA-256: `{zip_sha}`\n" if zip_sha else "")
         + "\n**Highlights:**\n"
         f"{feat_md_en}\n\n"
@@ -333,6 +385,8 @@ def prepare_promo_bundle(
     ]
     if zip_sha:
         fields.append({"name": "ZIP SHA-256", "value": f"`{zip_sha}`", "inline": False})
+    if yt_url:
+        fields.append({"name": "VR Gameplay Video", "value": f"[Watch on YouTube]({yt_url})", "inline": False})
     if has_zh_patch and zh_patch_url:
         fields.append({
             "name": "Chinese Patch Support (中文汉化兼容)",
@@ -368,24 +422,42 @@ def prepare_promo_bundle(
         f"**Install:** Unzip & double-click `Install_VR_Mod.bat` (cleanly reversible with `Uninstall_VR_Mod.bat`).\n"
         f"**Download:** {release_url}\n"
         f"**GitHub:** {repo_url}\n"
+        + (f"**Gameplay Video:** {yt_url}\n" if yt_url else "")
     )
 
-    # 4. Bonus Steam Guide BBCode (EN + ZH) & Chinese Bilibili/Community post
+    # 4. Bonus Steam Guide BBCode (EN) & Chinese Bilibili/Community post
+    steam_yt_block = (
+        f"\n[h2]VR Gameplay Video[/h2]\n[previewyoutube={yt_video_id};full][/previewyoutube]\n"
+        if yt_video_id
+        else (f"\n[h2]VR Gameplay Video[/h2]\n[url={yt_url}]Watch VR Gameplay Showcase on YouTube[/url]\n" if yt_url else "")
+    )
+    steam_zh_note = (
+        f"\n[h2]Chinese Localization Patch (中文汉化兼容)[/h2]\n"
+        f"Compatible with [url={zh_patch_url}]{zh_patch_name}[/url]. "
+        f"Install the Chinese patch [b]first[/b], then run [b]Install_VR_Mod.bat[/b] — the VR UI automatically adapts to English or Simplified Chinese.\n"
+        if has_zh_patch and zh_patch_url
+        else ""
+    )
     steam_bb_en = (
         f"[h1]{game_name} VR Mod {tag} — Free 6DoF PCVR Guide[/h1]\n"
         f"[i]Unofficial, free, open-source fan mod. Not affiliated with the game's developer or publisher.[/i]\n\n"
         f"[h2]Download[/h2]\n"
         f"[url={release_url}]Download {zip_name} on GitHub Releases[/url]\n"
-        f"[url={repo_url}]GitHub Project Page[/url]\n\n"
-        f"[h2]VR Features[/h2]\n[list]\n"
-        + "\n".join(f"[*]{b}" for b in en_bullets)
+        f"[url={repo_url}]GitHub Project Page[/url]\n"
+        + (f"ZIP SHA-256: [code]{zip_sha}[/code]\n" if zip_sha else "")
+        + steam_yt_block
+        + f"\n[h2]VR Features[/h2]\n[list]\n"
+        + "\n".join(f"[*]{_md_to_bbcode(b)}" for b in en_bullets)
         + "\n[/list]\n\n"
+        f"[h2]Tested Setup[/h2]\n"
+        f"{platform} ({game_ver}) — tested on [b]{tested_str}[/b]. Works with any OpenXR PCVR headset (Virtual Desktop VDXR, SteamVR, Quest Link, PSVR2, Pico, etc.).\n\n"
         f"[h2]One-Click Install & Uninstall[/h2]\n[olist]\n"
         f"[*]Extract [b]{zip_name}[/b] to any folder.\n"
         f"[*]Double-click [b]Install_VR_Mod.bat[/b] (auto-detects your Steam folder and verifies your build).\n"
         f"[*]Start your OpenXR runtime (Virtual Desktop VDXR / SteamVR / Quest Link) and launch {game_name}.\n"
         f"[*]To uninstall cleanly, double-click [b]Uninstall_VR_Mod.bat[/b].\n"
         f"[/olist]\n"
+        + steam_zh_note
     )
 
     feat_md_zh = "\n".join(f"- {b}" for b in zh_bullets) if zh_bullets else "- 完整 6DoF 立体视野、体感双手交互与防晕优化"
@@ -420,12 +492,57 @@ def prepare_promo_bundle(
         target.write_text(content, encoding="utf-8")
         written.append(str(target))
 
+    steam_appid = _detect_steam_appid(rel, manifest)
+    steam_create_url = (
+        f"https://steamcommunity.com/sharedfiles/editguide/?appid={steam_appid}"
+        if steam_appid
+        else "https://steamcommunity.com/ (Open game Community Hub -> Guides -> Create a Guide)"
+    )
+    local_media_files = sorted(
+        [p for p in shots_dir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}]
+        if shots_dir.is_dir()
+        else []
+    )
+    media_dir = rel / "media"
+    trailer_files = sorted(media_dir.glob("*-trailer*.mp4")) if media_dir.is_dir() else []
+    media_list_md = "\n".join(f"  - `{p}`" for p in (local_media_files[:5] + trailer_files[:1])) or "  - (Add screenshots/GIFs under `release/repo/docs/screenshots/`)"
+
+    manual_guide_md = (
+        f"# Manual Posting Guide — {game_name} VR Mod {tag}\n\n"
+        f"> Platforms **with official APIs** (GitHub Releases, YouTube Data API v3, your own Discord Webhook) are published automatically after human approval.\n"
+        f"> Platforms **without usable/safe public APIs** are listed below with exact clickable URLs, tags/flairs, media paths, and ready-to-paste copy.\n\n"
+        f"## Local Media to Attach (Screenshots / GIFs / Highlight Clip)\n{media_list_md}\n\n"
+        f"---\n\n"
+        f"## 1. Flat2VR Official Discord (`#new-vr-mods` / `flat2vr-forum`)\n"
+        f"- **URL**: https://discord.gg/flat2vr -> open **`new-vr-mods`** (or `flat2vr-forum` / `#xrshowcase`)\n"
+        f"- **Recommended Tags**: `PCVR`, `Mod released` (plus engine/free tags if available)\n"
+        f"- **Post Title**: `{game_name} VR Mod {tag} — Free 6DoF OpenXR PCVR Mod (Tracked Hands & One-Click Installer)`\n"
+        f"- **Body**: Copy-paste `flat2vr_discord.md` and drag in 2–3 screenshots/GIFs (or trailer MP4).\n\n"
+        f"## 2. Reddit (`r/flat2vr` & `r/virtualreality`)\n"
+        f"- **URL #1 (Primary)**: https://www.reddit.com/r/flat2vr/submit\n"
+        f"- **URL #2 (Wait 2–3 min)**: https://www.reddit.com/r/virtualreality/submit (Flair: `PCVR` / `Mod` / `Self-Promotion`)\n"
+        f"- **Post Title**: `{reddit_title}`\n"
+        f"- **Steps**: Attach 2–3 screenshots/GIFs (or the 30–60s trailer MP4), switch body editor to **Markdown Editor**, paste `reddit_post.md` body, and click **Post**.\n\n"
+        f"## 3. Steam Community Guide (BBCode)\n"
+        f"- **Direct Create URL**: {steam_create_url}\n"
+        f"- **Guide Title**: `{game_name} VR Mod {tag} — Free 6DoF PCVR Mod (OpenXR & Tracked Hands)`\n"
+        f"- **Category & Language**: `Modding or Configuration` + `English`\n"
+        f"- **Short Summary**: `Free open-source 6DoF PCVR mod for {game_name} (OpenXR, tracked hands, physical interactions, comfort options, one-click installer).`\n"
+        f"- **Section Title**: `Download, Features & Installation`\n"
+        f"- **Section Body**: Paste `steam_guide_en.bbcode` verbatim (all `[h1]`/`[b]`/`[url]`/`[list]`/`[previewyoutube]` tags render automatically), upload 2–3 screenshots on the right sidebar, and click **Publish (Public)**.\n\n"
+        f"## 4. Bilibili / Chinese Community (B站 / 中文社区)\n"
+        f"- **Upload URL**: https://member.bilibili.com/platform/upload/video/frame\n"
+        f"- **Copy & Tags**: Copy title, description, and tags from `bilibili_zh.md`"
+        + (" (and chapters from `release/media/bilibili_video_notes.md`).\n" if (media_dir / "bilibili_video_notes.md").is_file() else ".\n")
+    )
+
     save("reddit_post.json", json.dumps(reddit_payload, indent=2, ensure_ascii=False) + "\n")
     save("reddit_post.md", f"# {reddit_title}\n\n{reddit_body}\n")
     save("discord_payload.json", json.dumps(discord_payload, indent=2, ensure_ascii=False) + "\n")
     save("flat2vr_discord.md", flat2vr_md)
     save("steam_guide_en.bbcode", steam_bb_en)
     save("bilibili_zh.md", bilibili_zh)
+    save("MANUAL_POST_GUIDE.md", manual_guide_md)
 
     return {
         "promo_dir": str(promo_dir),

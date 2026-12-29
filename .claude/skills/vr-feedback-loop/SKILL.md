@@ -32,6 +32,19 @@ Only then hand over the complete build + a concise `runs/PLAYTEST-final.md` acce
 
 Record final acceptance in `STATUS.md` under `Waiting on the human` (`Final end-to-end headset acceptance: passed | failed | pending, date, findings`). If the user reports issues after acceptance, enter the reproduce-before-fix loop below.
 
+### Pre-release PC gameplay recording launcher (handoff step — before release)
+
+> **Lifecycle boundary:** Creating the Desktop recording launcher belongs **here (at the end of development / before human acceptance)**, NOT in `vr-mod-release` (which only consumes the recorded footage and deletes the launcher after publishing).
+
+- Right before handing a finished, QA-verified build to the human for headset acceptance (while `RELEASE_PERMISSION.md` is still missing or `PENDING`), run:
+  ```powershell
+  .venv\Scripts\python.exe vrmod.py release-media <slug> --make-launcher
+  ```
+  This creates **`Desktop\Playtest_<slug>_VR_Record.bat`** (auto-inferring the game `.exe` from `TARGET_PROFILE.md`).
+- Tell the human to **double-click `Playtest_<slug>_VR_Record.bat` on the Desktop** during pre-release playtesting: it launches the game (handling Steam relaunches), records clean 1080p 60fps `h264_nvenc` footage into `games/<slug>/release/raw_video/` (rolling latest 3 runs, cursor hidden), and stops & finalizes the MP4 automatically the moment the game exits — with **zero lingering background process**.
+- Keep acceptance builds visually clean (debug overlays, FPS counters, and GM menus OFF) so the human's real acceptance playthrough doubles directly as release-grade footage for GitHub GIFs, highlight trailers, and YouTube — avoiding a redundant second playthrough at release time.
+- Once the human approves and runs `vr-mod-release` (`release-publish`), the Desktop launcher is **automatically removed** (`--remove-launcher`), and even if invoked manually afterwards it skips recording (`[AUTO-OFF]`).
+
 **Do NOT automatically start GitHub publishing after acceptance.** Once the human confirms the mod works cleanly in the headset, ask whether they want to proceed to the manual **Release (`vr-mod-release`)** step and wait for explicit instruction before touching `release-publish`.
 
 ## Structured text playtest script and control logging

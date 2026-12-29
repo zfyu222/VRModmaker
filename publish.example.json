@@ -1,7 +1,7 @@
 {
-  "_comment": "Copy this file to publish.local.json (gitignored) to customize channels. Put secrets in Windows environment variables: VRMOD_REDDIT_CLIENT_ID, VRMOD_REDDIT_CLIENT_SECRET, VRMOD_REDDIT_USERNAME, VRMOD_REDDIT_PASSWORD, VRMOD_DISCORD_WEBHOOK_URL.",
+  "_comment": "Copy this file to publish.local.json (gitignored) to customize channels. Put secrets in Windows environment variables (VRMOD_REDDIT_*, VRMOD_DISCORD_WEBHOOK_URL, VRMOD_YOUTUBE_*) or gitignored youtube_client_secret.json / youtube_token.json.",
   "reddit": {
-    "enabled": true,
+    "enabled": false,
     "subreddits": [
       "flat2vr",
       "pcvr",
@@ -12,6 +12,13 @@
   },
   "discord": {
     "enabled": true,
+    "webhook_urls": [],
     "username": "VRModmaker Releases"
+  },
+  "youtube": {
+    "enabled": true,
+    "default_privacy": "public",
+    "category_id": "20",
+    "note": "Place Google Cloud Desktop OAuth JSON at youtube_client_secret.json (gitignored) and run `vrmod.py release-media --youtube-auth` once."
   }
 }

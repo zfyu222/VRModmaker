@@ -1,6 +1,6 @@
 ---
 name: vr-mod-release
-description: Package a VR mod for players, prepare bilingual player-facing GitHub docs/screenshots and one-click installer/uninstaller zips, audit repository safety, and publish to GitHub ONLY after explicit human confirmation. Use when the human confirms a finished VR mod is ready to release or asks to package/publish a mod.
+description: Package a VR mod for players, clip pre-recorded PC acceptance footage into GitHub GIFs/highlight trailers/YouTube uploads, prepare bilingual player-facing GitHub docs/screenshots and one-click installer/uninstaller zips, audit repository safety, clean up the pre-release Desktop recording launcher, and publish to GitHub / Discord / YouTube ONLY after explicit human confirmation. Use when the human confirms a finished VR mod is ready to release or asks to package/publish a mod.
 ---
 
 # Releasing a VR mod (Manual-Gate GitHub Release)
@@ -27,7 +27,7 @@ Two jobs: a clean public GitHub repository (`<game-english-name>-vrmod`) written
   1. **Unofficial disclaimer** ("Unofficial, free, non-commercial, not affiliated") + link to the official game store page.
   2. **Project Overview (项目简介)**: Concise, player-friendly summary of what the VR mod adds.
   3. **About the Game (游戏介绍)**: Brief, spoiler-free introduction to the original flat-screen game.
-  4. **VR Showcase Screenshots (VR 实机截图展示)**: Embed **3–5 clean in-VR screenshots** from `docs/screenshots/` right on the homepage README showing real VR-adapted features (e.g., VR hands/props, world interaction, VR-adapted menus/UI, iconic scale/view). Strip debug overlays, FPS counters, and dev text before capturing; verify compliance with publisher fan-content guidelines.
+  4. **VR Showcase Screenshots & Animated GIFs (VR 实机截图与 GIF 动图展示)**: Embed **3–5 clean in-VR screenshots and/or looping animated GIFs** from `docs/screenshots/` right on the homepage README showing real VR-adapted features (e.g., VR hands/props, physical interaction, VR-adapted menus/UI, iconic scale/view). Strip debug overlays, FPS counters, and dev text before capturing; keep every GIF under **6 MB** (hard ceiling **10 MB**, enforced by `release-audit`). When a YouTube showcase video is published, also embed a clickable thumbnail link at the top of the showcase section.
   5. **VR Adaptation Features (VR 适配性功能)**: Plain-language list of player-visible VR capabilities (6DoF stereo vision, motion-controller interactions, VR menus/UI, comfort options) plus a compact Quick Controls table.
   6. **Supported Platform & Game Version (适配的游戏平台与版本号)**: Store platform (Steam / GOG / Epic), exact tested game version/build, and plain-language note on safe version checks when the game updates.
   7. **Tested Hardware & Method (测试设备与测试方法)**: Record real tested hardware & method — author default baseline is **`NVIDIA GeForce RTX 5080 + Meta Quest 3 + Virtual Desktop (VD / OpenXR)`** with full real-headset playthrough and clean install/uninstall verification. Note untested headsets transparently.
@@ -86,20 +86,57 @@ Always ship a companion `.sha256` checksum file alongside the zip on GitHub Rele
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved --dry-run
 .venv\Scripts\python.exe vrmod.py release-publish <slug> --confirm-human-approved
 
-# 7. Optional social announcement (Reddit OAuth2 + Discord Webhooks + ready-to-paste Flat2VR/Steam/Bilibili copy):
-#    Configure env vars (VRMOD_REDDIT_CLIENT_ID/SECRET/USERNAME/PASSWORD, VRMOD_DISCORD_WEBHOOK_URL)
-#    and optional gitignored publish.local.json (copy from publish.example.json).
+# 7. Highlight clipping, GitHub GIFs & YouTube Data API v3 upload (consumes raw_video/*.mp4 recorded
+#    during Step 9 acceptance via Desktop\Playtest_<slug>_VR_Record.bat created in vr-feedback-loop):
+.venv\Scripts\python.exe vrmod.py release-media --check-config
+#    AI inspects raw_video/*.mp4, writes media_plan.json, and encodes GIFs + trailer + full MP4:
+.venv\Scripts\python.exe vrmod.py release-media <slug> --init-plan --video "<raw-mp4>"
+.venv\Scripts\python.exe vrmod.py release-media <slug> --build
+#    Manual-gate YouTube upload (one-time OAuth setup via --youtube-auth):
+.venv\Scripts\python.exe vrmod.py release-media <slug> --upload-youtube --confirm-human-approved --dry-run
+.venv\Scripts\python.exe vrmod.py release-media <slug> --upload-youtube --confirm-human-approved
+#    Note: release-publish automatically deletes Desktop\Playtest_<slug>_VR_Record.bat (--remove-launcher).
+
+# 8. Optional social announcement (Discord Webhooks + ready-to-paste Reddit/Flat2VR/Steam/Bilibili copy):
+#    Auto-includes published YouTube showcase link when release/media/youtube_published.json exists.
 .venv\Scripts\python.exe vrmod.py release-promo --check-config
 .venv\Scripts\python.exe vrmod.py release-promo <slug>
-.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved --dry-run
-.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-all --confirm-human-approved
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-discord --confirm-human-approved --dry-run
+.venv\Scripts\python.exe vrmod.py release-promo <slug> --post-discord --confirm-human-approved
 ```
 
-### 5. Optional Social Announcement Bundle (`release-promo`, Manual-Gate Only)
-- `vrmod.py release-promo <slug>` generates 6 ready-to-use promo assets under `games/<slug>/release/promo/`:
-  `reddit_post.json`, `reddit_post.md`, `discord_payload.json`, `flat2vr_discord.md`, `steam_guide_en.bbcode`, and `bilibili_zh.md`.
-- Live posting (`--post-reddit`, `--post-discord`, `--post-all`) enforces the exact same fail-closed manual gate as `release-publish` (`RELEASE_PERMISSION.md` = `APPROVED` + `--confirm-human-approved`).
-- Store secrets ONLY in Windows environment variables (`VRMOD_REDDIT_*`, `VRMOD_DISCORD_WEBHOOK_URL`) or gitignored `publish.local.json` (never commit tokens or webhook URLs).
+### 5. Highlight Clipping, GitHub GIFs, YouTube Upload & Launcher Cleanup (`release-media`)
+- **Consumes acceptance footage (recorded before release)**: By the time `vr-mod-release` runs, clean PC gameplay footage (`games/<slug>/release/raw_video/*.mp4`) has already been captured during Step 9 human acceptance via `Desktop\Playtest_<slug>_VR_Record.bat` (created during `vr-feedback-loop` handoff). *(Only if no raw footage exists yet, optionally generate a one-off recording via `vrmod.py release-media <slug> --make-launcher --force`.)*
+- **AI highlight inspection & media build (`media_plan.json` → `--build`)**:
+  - Inspect the recorded PC video directly (low-FPS scan first, then targeted timestamp checks) to select 3–5 signature VR moments and write `games/<slug>/release/media/media_plan.json`.
+  - Running `vrmod.py release-media <slug> --build` automatically produces:
+    1. **Homepage looping GIFs** (`repo/docs/screenshots/*.gif`): 2-pass `ffmpeg` palette-optimized (`palettegen` + `paletteuse`), 640–720 px wide, 12–15 fps, 4–7 s each, auto-fitted to stay cleanly under **6–8 MB** (strictly `<= 10 MB` GitHub limit). Embed them directly in `README.md` & `README.zh-CN.md`.
+    2. **30–60 s 1080p highlight trailer** (`release/media/<slug>-vrmod-v<ver>-trailer.mp4`) for Reddit video posts, Flat2VR Discord, YouTube Shorts, and Bilibili.
+    3. **Trimmed 5–10 min full gameplay MP4** (`release/media/<slug>-vrmod-v<ver>-gameplay.mp4`) + **1280×720 thumbnail** (`youtube_thumbnail.jpg`) + **`youtube_metadata.json`** (title, description, auto-formatted `00:00` YouTube Chapters, Gaming category `20`, tags) + **`bilibili_video_notes.md`**.
+- **Manual-gate YouTube Data API v3 upload (`--upload-youtube`)**:
+  - One-time setup: create a free Google Cloud project → enable **YouTube Data API v3** → create a **Desktop App** OAuth client → save to gitignored `youtube_client_secret.json` → run `vrmod.py release-media --youtube-auth` once (stores gitignored `youtube_token.json`).
+  - Uploads via official resumable `videos.insert` + `thumbnails.set` (`public` / `unlisted` / `private` — unverified projects are no longer forced private). Enforces `RELEASE_PERMISSION.md == APPROVED` + `--confirm-human-approved` and supports `--dry-run`.
+  - Writes `release/media/youtube_published.json` so `vrmod.py release-promo` automatically embeds the YouTube URL (and Steam's `[previewyoutube=<id>;full][/previewyoutube]` player) across Discord, Reddit, Steam Guide, and Bilibili assets.
+- **Automatic post-release cleanup & shutoff**: `release-publish` automatically removes `Desktop\Playtest_<slug>_VR_Record.bat` (`--remove-launcher`), and once `RELEASE_PERMISSION.md` is `APPROVED` the recorder refuses to run (`[AUTO-OFF]`). Shipped player zips NEVER include recording logic or raw `.mp4`/`.mkv`/`.mov` files (blocked by `release-audit`).
+
+### 6. Two-Track Distribution Standard: API Auto-Publish vs. Guided Manual Hand-Off (`release-promo`)
+
+Once the human explicitly approves publishing (`RELEASE_PERMISSION.md = APPROVED` + explicit confirmation):
+
+- **Track A — Platforms WITH Official APIs (Auto-Publish after `--dry-run` preview & human confirmation)**:
+  1. **GitHub Repo & Release (`gh` CLI)**: `vrmod.py release-publish <slug> --confirm-human-approved` (publishes `<game-english-name>-vrmod`, uploads `.zip` + `.sha256`, and auto-deletes `Desktop\Playtest_<slug>_VR_Record.bat`).
+  2. **YouTube (YouTube Data API v3, when configured)**: `vrmod.py release-media <slug> --upload-youtube --confirm-human-approved` (resumable upload + thumbnail + chapters; run **before** `release-promo` so `youtube_published.json` is auto-embedded everywhere).
+  3. **Personal Discord Server (Official Webhook API, when configured)**: `vrmod.py release-promo <slug> --post-discord --confirm-human-approved` (rich embed card with cover image, SHA-256, Chinese patch info, and YouTube link).
+
+- **Track B — Platforms WITHOUT Usable/Safe Public APIs (Step-by-Step Guided Hand-Off)**:
+  - Run `vrmod.py release-promo <slug>` to generate 7 files under `games/<slug>/release/promo/`:
+    `MANUAL_POST_GUIDE.md`, `reddit_post.json`, `reddit_post.md`, `discord_payload.json`, `flat2vr_discord.md`, `steam_guide_en.bbcode`, and `bilibili_zh.md`.
+  - **NEVER just hand over a folder path and stop.** Present a crisp, copy-paste-ready **step-by-step hand-holding guide directly in chat** (matching `MANUAL_POST_GUIDE.md`) for every manual platform:
+    1. **Flat2VR Official Discord** (no member Webhook API — never use user-token self-bots): exact invite URL (`https://discord.gg/flat2vr`) → target channel (`new-vr-mods` / `flat2vr-forum` / `#xrshowcase`), recommended forum tags (`PCVR` + `Mod released`), exact copy-paste Title + `flat2vr_discord.md` body, and clickable paths to 2–3 showcase screenshots/GIFs/trailer.
+    2. **Reddit** (self-serve OAuth quota locked to 0 / aggressive anti-bot filter): exact submit URLs (`https://www.reddit.com/r/flat2vr/submit` and `https://www.reddit.com/r/virtualreality/submit`), recommended flair, reminder to attach screenshots/GIFs/trailer and switch to **Markdown Editor**, plus exact copy-paste Title & Body (`reddit_post.md`).
+    3. **Steam Community Guide** (no public write API for player guides): exact direct create URL (`https://steamcommunity.com/sharedfiles/editguide/?appid=<appid>` — auto-detected from Steam `appmanifest_*.acf`), exact Title, Category (`Modding or Configuration`), Summary, Section Title, pure BBCode body (`steam_guide_en.bbcode` with `[b]`/`[url]`/`[previewyoutube=...]`, zero raw Markdown `**`), and screenshot paths.
+    4. **Bilibili / Chinese Community**: upload URL (`https://member.bilibili.com/platform/upload/video/frame`), title/description/tags (`bilibili_zh.md`), and chapters (`bilibili_video_notes.md`).
+- Store secrets ONLY in Windows environment variables (`VRMOD_DISCORD_WEBHOOK_URL`, `VRMOD_YOUTUBE_*`, `VRMOD_REDDIT_*`) or gitignored local files (`publish.local.json`, `youtube_client_secret.json`, `youtube_token.json`).
 
 ---
 
@@ -173,7 +210,8 @@ For the first release, and every one that changes rendering, performance, compat
 - [ ] Human has completed headset acceptance and **explicitly approved publishing** (`RELEASE_PERMISSION.md` = `APPROVED`).
 - [ ] `checklists/before-publishing.md` reviewed by the human.
 - [ ] Clean end-to-end test from the built `.zip`: extract → `Install_VR_Mod.bat` → launch & verify in VR → `Uninstall_VR_Mod.bat` → clean vanilla game confirmed.
-- [ ] `README.md` (English) and `README.zh-CN.md` (Chinese) cross-linked, player-only (zero tech/dev clutter), with 3–5 clean VR feature screenshots under `docs/screenshots/`.
+- [ ] `README.md` (English) and `README.zh-CN.md` (Chinese) cross-linked, player-only (zero tech/dev clutter), with 3–5 clean VR feature screenshots and/or looping GIFs (`<= 6 MB` recommended, `<= 10 MB` hard cap) under `docs/screenshots/`.
+- [ ] Pre-release auto-recording turned OFF after release (`RELEASE_PERMISSION.md` = `APPROVED`, any local OBS auto-record rule disabled, zero `.mp4`/`.mkv`/`.mov` files inside `release/repo/` or `release/package/`).
 - [ ] `README.txt` (English) and `使用说明.txt` (Chinese) inside the zip match the README content accurately and include clear install/uninstall steps.
 - [ ] `vrmod.py release-audit <slug> --require-permission` returns `VERDICT PASS`.
 - [ ] `vrmod.py release-publish <slug> --confirm-human-approved --dry-run` verified before live push.

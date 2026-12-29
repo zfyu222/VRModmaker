@@ -12,6 +12,18 @@ from typing import Sequence
 from vrmod_lib.controls_check import evaluate_controls_log, format_controls_report
 from vrmod_lib.gamma_check import evaluate_gamma_parity, format_gamma_report
 from vrmod_lib.graphics_check import evaluate_bridge_log, format_graphics_report
+from vrmod_lib.media import (
+    build_media_from_plan,
+    check_youtube_config,
+    create_desktop_playtest_launcher,
+    init_media_plan_template,
+    probe_video,
+    record_prerelease_session,
+    remove_desktop_playtest_launcher,
+    upload_youtube_video,
+    watch_and_record_prerelease,
+    youtube_auth_interactive,
+)
 from vrmod_lib.paths import DEFAULT_GAMES_DIR
 from vrmod_lib.pe_detect import detect_game, format_detect_markdown
 from vrmod_lib.playbook import format_lookup_text, lookup_playbook
@@ -410,6 +422,186 @@ def _cmd_release_promo(args: argparse.Namespace) -> int:
     return rc
 
 
+def _cmd_release_media(args: argparse.Namespace) -> int:
+    cfg_path = Path(args.config) if args.config else None
+    sec_path = Path(args.client_secret) if args.client_secret else None
+    tok_path = Path(args.token_file) if args.token_file else None
+
+    if args.check_config:
+        st = check_youtube_config(client_secret_path=sec_path, token_path=tok_path, config_path=cfg_path)
+        if args.json:
+            print(json.dumps(st, indent=2, ensure_ascii=False))
+        else:
+            ff = st["ffmpeg"]
+            print(f"ffmpeg : {ff['ffmpeg'] or 'MISSING (install: winget install Gyan.FFmpeg)'}")
+            print(f"ffprobe: {ff['ffprobe'] or 'MISSING'}")
+            print(f"YouTube: {'READY' if st['ready'] else 'MISSING ' + '; '.join(st['missing'])}")
+        return 0 if (st["ffmpeg"]["ffmpeg"] and st["ready"]) else 1
+
+    if args.youtube_auth:
+        res = youtube_auth_interactive(client_secret_path=sec_path, token_path=tok_path, config_path=cfg_path)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"YouTube OAuth saved: {res['token_path']} (scope: {res['scope']})")
+        return 0
+
+    if args.probe:
+        info = probe_video(Path(args.probe))
+        if args.json:
+            print(json.dumps(info, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"Video: {info['path']} | {info.get('width')}x{info.get('height')} @ {info.get('fps')}fps | "
+                f"{info.get('duration_sec')}s | audio={info.get('has_audio')}"
+            )
+        return 0
+
+    if not args.slug:
+        raise ValueError("Provide a game <slug> (or use --check-config / --youtube-auth / --probe <video>).")
+    rel_dir = _resolve_release_dir(args.slug, args.games_root, args.release_dir)
+
+    if args.make_launcher:
+        exe_p = Path(args.exe) if args.exe else None
+        desk_p = Path(args.desktop_dir) if args.desktop_dir else None
+        res = create_desktop_playtest_launcher(
+            rel_dir,
+            exe_path=exe_p,
+            desktop_dir=desk_p,
+            fps=args.fps,
+            width=args.width,
+            max_keep=args.max_keep,
+            force=args.force,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif res.get("skipped"):
+            print(f"[AUTO-OFF] Skipping Desktop launcher creation: {res['reason']}")
+        else:
+            print(f"Created Desktop playtest-record launcher: {res['launcher_path']}")
+            print(f"  Game EXE : {res['exe_path']}")
+            print(f"  Raw video: {res['raw_video_dir']}")
+        return 0
+
+    if args.remove_launcher:
+        desk_p = Path(args.desktop_dir) if args.desktop_dir else None
+        res = remove_desktop_playtest_launcher(rel_dir, desktop_dir=desk_p)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif res["removed"]:
+            print(f"Removed Desktop playtest-record launcher: {res['launcher_path']}")
+        else:
+            print(f"No Desktop playtest-record launcher found at: {res['launcher_path']}")
+        return 0
+
+    if args.watch_steam:
+        exe_p = Path(args.exe) if args.exe else None
+        res = watch_and_record_prerelease(
+            rel_dir,
+            exe_path=exe_p,
+            process_name=args.process or "",
+            window_title=args.window_title or "",
+            fps=args.fps,
+            width=args.width,
+            max_keep=args.max_keep,
+            once=args.once,
+            force=args.force,
+            dry_run=args.dry_run,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif res.get("skipped"):
+            print(f"[AUTO-OFF] Skipping Steam watcher: {res['reason']}")
+        elif res.get("dry_run"):
+            print(
+                f"[DRY-RUN] Pre-release Steam watcher ready: process={res['process_name']} "
+                f"({res['encoder']}) -> {res['raw_video_dir']}"
+            )
+        else:
+            print(
+                f"Steam watcher stopped ({res.get('stopped_reason')}): "
+                f"{len(res.get('recordings', []))} recording(s) saved."
+            )
+            for rec in res.get("recordings", []):
+                print(f"  + {rec['output']} ({rec['duration_sec']}s, {rec['size_mb']} MB)")
+        return 0
+
+    if args.record_session:
+        exe_p = Path(args.exe) if args.exe else None
+        res = record_prerelease_session(
+            rel_dir,
+            exe_path=exe_p,
+            window_title=args.window_title or "",
+            fps=args.fps,
+            width=args.width,
+            max_keep=args.max_keep,
+            force=args.force,
+            dry_run=args.dry_run,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif res.get("skipped"):
+            print(f"[AUTO-OFF] Skipping recording: {res['reason']}")
+        elif res.get("dry_run"):
+            print(f"[DRY-RUN] Pre-release auto-record ready ({res['encoder']}) -> {res['output']}")
+        else:
+            print(f"Recorded pre-release playtest ({res['duration_sec']}s, {res['size_mb']} MB): {res['output']}")
+        return 0
+
+    if args.init_plan:
+        vid_p = Path(args.video) if args.video else None
+        plan_p = init_media_plan_template(rel_dir, source_video=vid_p, force=args.force)
+        if args.json:
+            print(json.dumps({"plan_path": str(plan_p)}, indent=2, ensure_ascii=False))
+        else:
+            print(f"Media plan created: {plan_p}")
+        return 0
+
+    if args.build:
+        plan_p = Path(args.plan) if args.plan else None
+        res = build_media_from_plan(rel_dir, plan_path=plan_p, owner=args.owner)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"Built release media in {res['media_dir']}:")
+            for g in res["gifs"]:
+                print(f"  + GIF: {g['name']} ({g['size_mb']} MB, {g['width']}px @ {g['fps']}fps)")
+            if res["trailer"]:
+                print(f"  + Trailer: {res['trailer']['output']} ({res['trailer']['duration_sec']}s, {res['trailer']['size_mb']} MB)")
+            if res["full_video"]:
+                print(f"  + Full MP4: {res['full_video']['output']} ({res['full_video']['duration_sec']}s, {res['full_video']['size_mb']} MB)")
+            if res["thumbnail"]:
+                print(f"  + Thumbnail: {res['thumbnail']['output']}")
+            print(f"  + YouTube metadata: {res['youtube_metadata']}")
+        return 0
+
+    if args.upload_youtube:
+        res = upload_youtube_video(
+            rel_dir,
+            video_path=Path(args.video) if args.video else None,
+            metadata_path=Path(args.metadata) if args.metadata else None,
+            thumbnail_path=Path(args.thumbnail) if args.thumbnail else None,
+            privacy=args.privacy,
+            client_secret_path=sec_path,
+            token_path=tok_path,
+            config_path=cfg_path,
+            confirm_human_approved=args.confirm_human_approved,
+            dry_run=args.dry_run,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif res.get("dry_run"):
+            print(
+                f"[DRY-RUN] YouTube ready={res['ready']} | privacy={res['privacy']} | "
+                f"size={res['size_mb']} MB | title={res['title']}"
+            )
+        else:
+            print(f"Uploaded to YouTube ({res['privacy']}): {res['url']} (thumbnail={res['thumbnail_uploaded']})")
+        return 0
+
+    raise ValueError("Specify an action: --check-config, --probe, --make-launcher, --remove-launcher, --record-session, --watch-steam, --init-plan, --build, --youtube-auth, or --upload-youtube.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vrmod.py",
@@ -666,6 +858,58 @@ def build_parser() -> argparse.ArgumentParser:
     p_rpro.add_argument("--dry-run", action="store_true", help="Preview Reddit/Discord targets and readiness without sending HTTP requests.")
     p_rpro.add_argument("--json", action="store_true", help="Print JSON output.")
     p_rpro.set_defaults(func=_cmd_release_promo)
+
+    p_rmed = sub.add_parser(
+        "release-media",
+        help="PC pre-release auto-recording, highlight clipping, GitHub GIF generation, and manual-gate YouTube Data API v3 upload.",
+    )
+    p_rmed.add_argument("slug", nargs="?", help="Game workspace slug.")
+    p_rmed.add_argument("--check-config", action="store_true", help="Check ffmpeg/ffprobe and YouTube OAuth readiness.")
+    p_rmed.add_argument("--probe", help="Inspect a local MP4/MKV video file with ffprobe.")
+    p_rmed.add_argument(
+        "--make-launcher",
+        action="store_true",
+        help="Create a one-click Desktop .bat launcher (Playtest_<slug>_VR_Record.bat) for pre-release playtest + auto-recording.",
+    )
+    p_rmed.add_argument(
+        "--remove-launcher",
+        action="store_true",
+        help="Remove the pre-release Desktop playtest-record .bat launcher (also called automatically by release-publish).",
+    )
+    p_rmed.add_argument("--desktop-dir", help="Optional Desktop directory override for --make-launcher / --remove-launcher.")
+    p_rmed.add_argument(
+        "--watch-steam",
+        action="store_true",
+        help="Background pre-release watcher: auto-records whenever the player launches the game from Steam, stops on game exit, and auto-exits once APPROVED.",
+    )
+    p_rmed.add_argument("--process", help="Target game process name for --watch-steam (auto-inferred from TARGET_PROFILE.md / manifest.json if omitted).")
+    p_rmed.add_argument("--once", action="store_true", help="Exit --watch-steam after recording one full playtest session.")
+    p_rmed.add_argument("--record-session", action="store_true", help="Record PC gameplay pre-release (auto-disabled once RELEASE_PERMISSION.md is APPROVED).")
+    p_rmed.add_argument("--exe", help="Game executable path to launch during --record-session.")
+    p_rmed.add_argument("--window-title", help="Optional window title to capture instead of full desktop.")
+    p_rmed.add_argument("--fps", type=int, default=60, help="Recording FPS for --record-session (default 60).")
+    p_rmed.add_argument("--width", type=int, default=1920, help="Max recording width for --record-session (default 1920).")
+    p_rmed.add_argument("--max-keep", type=int, default=3, help="Max raw pre-release recordings to keep (default 3).")
+    p_rmed.add_argument("--init-plan", action="store_true", help="Create starter release/media/media_plan.json.")
+    p_rmed.add_argument("--video", help="Source or upload video MP4 path.")
+    p_rmed.add_argument("--plan", help="Path to custom media_plan.json.")
+    p_rmed.add_argument("--build", action="store_true", help="Build GitHub GIFs, highlight trailer, full MP4, thumbnail & YouTube metadata from media_plan.json.")
+    p_rmed.add_argument("--youtube-auth", action="store_true", help="Run one-time local browser OAuth 2.0 flow for YouTube upload.")
+    p_rmed.add_argument("--upload-youtube", action="store_true", help="MANUAL-GATE: upload video + thumbnail via YouTube Data API v3.")
+    p_rmed.add_argument("--metadata", help="Override youtube_metadata.json path.")
+    p_rmed.add_argument("--thumbnail", help="Override thumbnail image path.")
+    p_rmed.add_argument("--privacy", choices=("public", "unlisted", "private"), help="Override YouTube privacyStatus.")
+    p_rmed.add_argument("--owner", help="Optional GitHub owner override for metadata links.")
+    p_rmed.add_argument("--client-secret", help="Path to Google OAuth youtube_client_secret.json.")
+    p_rmed.add_argument("--token-file", help="Path to youtube_token.json.")
+    p_rmed.add_argument("--config", help="Optional publish.local.json override.")
+    p_rmed.add_argument("--games-root", help="Override games root directory.")
+    p_rmed.add_argument("--release-dir", help="Override release staging directory.")
+    p_rmed.add_argument("--force", action="store_true", help="Overwrite existing media_plan.json or override post-release auto-record off.")
+    p_rmed.add_argument("--confirm-human-approved", action="store_true", help="Required confirmation flag for --upload-youtube.")
+    p_rmed.add_argument("--dry-run", action="store_true", help="Preview --record-session or --upload-youtube without executing live actions.")
+    p_rmed.add_argument("--json", action="store_true", help="Print JSON output.")
+    p_rmed.set_defaults(func=_cmd_release_media)
 
     return parser
 

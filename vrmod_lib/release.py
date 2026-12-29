@@ -65,6 +65,10 @@ _FORBIDDEN_RELEASE_EXTENSIONS = {
     ".jsonl",
     ".ndjson",
     ".log",
+    ".mp4",
+    ".mkv",
+    ".mov",
+    ".avi",
 }
 
 _LOCAL_PATH_LEAK_RE = re.compile(
@@ -558,9 +562,11 @@ def audit_release(release_dir: Path, require_permission: bool = False) -> dict[s
         else:
             add("readme_player_purity", "PASS", "No technical jargon, dev bug-logs, or local paths in READMEs")
 
-        # 5. Screenshots embedded on homepage & actually exist on disk
+        # 5. Screenshots & GIFs embedded on homepage actually exist on disk (and GIFs <= 10 MB GitHub limit)
         img_refs: list[tuple[str, str]] = []
         broken_imgs: list[str] = []
+        oversized_gifs: list[str] = []
+        large_gifs: list[str] = []
         valid_imgs = 0
         for p, txt in ((en_readme, en_text), (zh_readme, zh_text)):
             for m in _MD_IMAGE_RE.finditer(txt):
@@ -574,12 +580,23 @@ def audit_release(release_dir: Path, require_permission: bool = False) -> dict[s
                     broken_imgs.append(f"{p.name} -> {target}")
                 else:
                     valid_imgs += 1
+                    if resolved.suffix.lower() == ".gif":
+                        sz = resolved.stat().st_size
+                        mb = sz / (1024 * 1024)
+                        if sz > 10 * 1024 * 1024:
+                            oversized_gifs.append(f"{target} ({mb:.1f} MB > 10 MB GitHub limit)")
+                        elif sz > 6 * 1024 * 1024:
+                            large_gifs.append(f"{target} ({mb:.1f} MB; recommend <= 6 MB)")
         if broken_imgs:
-            add("readme_screenshots", "FAIL", f"Missing or invalid screenshot(s): {', '.join(broken_imgs)}")
+            add("readme_screenshots", "FAIL", f"Missing or invalid screenshot/GIF(s): {', '.join(broken_imgs)}")
+        elif oversized_gifs:
+            add("readme_screenshots", "FAIL", f"Oversized GIF(s) exceed GitHub 10 MB limit: {', '.join(oversized_gifs)}")
         elif valid_imgs == 0:
-            add("readme_screenshots", "FAIL", "No VR showcase screenshots referenced in README.md / README.zh-CN.md")
+            add("readme_screenshots", "FAIL", "No VR showcase screenshots or GIFs referenced in README.md / README.zh-CN.md")
+        elif large_gifs:
+            add("readme_screenshots", "WARN", f"{valid_imgs} media ref(s) verified, but large GIF(s): {', '.join(large_gifs)}")
         else:
-            add("readme_screenshots", "PASS", f"{valid_imgs} verified screenshot reference(s) across READMEs")
+            add("readme_screenshots", "PASS", f"{valid_imgs} verified screenshot/GIF reference(s) across READMEs")
 
     # 6. Player zip package structure (one-click scripts + bilingual manuals + payload)
     req_pkg_files = (
@@ -966,6 +983,14 @@ def publish_release(
     else:
         release_cmd.extend(["--generate-notes"])
     _run_checked(release_cmd)
+
+    # Clean up any pre-release Desktop recording launcher automatically upon release
+    try:
+        from .media import remove_desktop_playtest_launcher
+
+        remove_desktop_playtest_launcher(root)
+    except Exception:
+        pass
 
     return {
         "dry_run": False,

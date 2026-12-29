@@ -1324,6 +1324,203 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             sent_json = json.loads(discord_calls[0][1].decode("utf-8"))
             self.assertEqual(len(sent_json["embeds"]), 1)
 
+    def test_release_media_prerelease_autorecord_gif_audit_and_youtube_upload(self) -> None:
+        import os
+
+        from vrmod_lib.media import (
+            create_desktop_playtest_launcher,
+            format_chapter_time,
+            init_media_plan_template,
+            parse_timestamp,
+            prune_raw_recordings,
+            record_prerelease_session,
+            remove_desktop_playtest_launcher,
+            should_prerelease_record,
+            upload_youtube_video,
+            watch_and_record_prerelease,
+        )
+        from vrmod_lib.promo import prepare_promo_bundle
+        from vrmod_lib.release import audit_release
+
+        # Timestamp helpers
+        self.assertEqual(parse_timestamp("01:30"), 90.0)
+        self.assertEqual(parse_timestamp("1:02:03.5"), 3723.5)
+        self.assertEqual(format_chapter_time(90.0), "01:30")
+        self.assertEqual(format_chapter_time(3723.0), "1:02:03")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            games_root = root / "games"
+            fake_game = root / "MediaGame"
+            fake_game.mkdir(parents=True)
+            fake_exe = fake_game / "MediaGame.exe"
+            fake_exe.write_bytes(b"MZ" + b"\x00" * 512)
+
+            self.assertEqual(_run_cli("init", "media-game", "--name", "Media Game", "--game-dir", str(fake_game), "--games-root", str(games_root)).returncode, 0)
+            self.assertEqual(
+                _run_cli(
+                    "release-init",
+                    "media-game",
+                    "--version",
+                    "1.0.0",
+                    "--owner",
+                    "alice",
+                    "--game-version",
+                    "v1.0",
+                    "--games-root",
+                    str(games_root),
+                ).returncode,
+                0,
+            )
+            rel_dir = games_root / "media-game" / "release"
+
+            # 1. Pre-release auto-record & Steam watcher MUST be enabled while PENDING
+            allowed, _ = should_prerelease_record(rel_dir)
+            self.assertTrue(allowed)
+            dry_rec = record_prerelease_session(rel_dir, exe_path=fake_exe, dry_run=True)
+            self.assertFalse(dry_rec["skipped"])
+            self.assertTrue(dry_rec["dry_run"])
+            dry_watch = watch_and_record_prerelease(rel_dir, dry_run=True)
+            self.assertFalse(dry_watch["skipped"])
+            self.assertTrue(dry_watch["dry_run"])
+            self.assertEqual(dry_watch["process_name"], "MediaGame.exe")
+
+            # Desktop playtest-record .bat launcher created pre-release & removed cleanly
+            fake_desk = root / "Desktop"
+            made = create_desktop_playtest_launcher(rel_dir, desktop_dir=fake_desk)
+            self.assertTrue(made["created"])
+            bat_p = Path(made["launcher_path"])
+            self.assertTrue(bat_p.is_file())
+            self.assertIn("--record-session", bat_p.read_text(encoding="utf-8"))
+            rem = remove_desktop_playtest_launcher(rel_dir, desktop_dir=fake_desk)
+            self.assertTrue(rem["removed"])
+            self.assertFalse(bat_p.exists())
+
+            # Rolling prune keeps newest N recordings
+            raw_dir = rel_dir / "raw_video"
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            for idx in range(5):
+                f = raw_dir / f"clip_{idx}.mp4"
+                f.write_bytes(b"mp4data")
+                os.utime(f, (1700000000 + idx * 10, 1700000000 + idx * 10))
+            removed = prune_raw_recordings(raw_dir, max_keep=3)
+            self.assertEqual(len(removed), 2)
+            self.assertEqual(len(list(raw_dir.glob("*.mp4"))), 3)
+
+            # 2. Media plan template + audit rejects .mp4 in repo/
+            plan_p = init_media_plan_template(rel_dir, source_video=raw_dir / "clip_4.mp4")
+            self.assertTrue(plan_p.is_file())
+            leaked_mp4 = rel_dir / "repo" / "docs" / "screenshots" / "raw.mp4"
+            leaked_mp4.write_bytes(b"not-allowed-in-git-repo")
+            aud_leaked = audit_release(rel_dir)
+            hyg = next(c for c in aud_leaked["checks"] if c["name"] == "hygiene_no_leaks")
+            self.assertEqual(hyg["status"], "FAIL")
+            leaked_mp4.unlink()
+
+            # 3. Approve RELEASE_PERMISSION.md -> post-release auto-record turns OFF automatically!
+            perm = rel_dir / "RELEASE_PERMISSION.md"
+            perm.write_text(
+                perm.read_text(encoding="utf-8")
+                .replace("Status: PENDING", "Status: APPROVED")
+                .replace("reviewed by human: no", "reviewed by human: yes"),
+                encoding="utf-8",
+            )
+            allowed_post, _ = should_prerelease_record(rel_dir)
+            self.assertFalse(allowed_post)
+            post_rec = record_prerelease_session(rel_dir, exe_path=fake_exe, dry_run=False)
+            self.assertTrue(post_rec["skipped"])
+            post_watch = watch_and_record_prerelease(rel_dir, dry_run=False)
+            self.assertTrue(post_watch["skipped"])
+            post_launcher = create_desktop_playtest_launcher(rel_dir, desktop_dir=fake_desk)
+            self.assertTrue(post_launcher["skipped"])
+
+            # 4. YouTube resumable upload: manual gate + mocked chunked upload + promo auto-embed
+            media_dir = rel_dir / "media"
+            vid_file = media_dir / "gameplay.mp4"
+            vid_file.write_bytes(b"A" * 2048)
+            thumb_file = media_dir / "thumb.jpg"
+            thumb_file.write_bytes(b"\xff\xd8\xff\xd9")
+            meta_file = media_dir / "youtube_metadata.json"
+            meta_file.write_text(
+                json.dumps(
+                    {
+                        "title": "Media Game VR Mod v1.0.0 Gameplay",
+                        "description": "00:00 Overview",
+                        "tags": ["VR", "PCVR"],
+                        "categoryId": "20",
+                        "privacyStatus": "public",
+                        "video_path": str(vid_file),
+                        "thumbnail_path": str(thumb_file),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            sec_file = root / "youtube_client_secret.json"
+            sec_file.write_text(
+                json.dumps({"installed": {"client_id": "yt_cid", "client_secret": "yt_csec"}}),
+                encoding="utf-8",
+            )
+            tok_file = root / "youtube_token.json"
+            tok_file.write_text(json.dumps({"refresh_token": "yt_rtok"}), encoding="utf-8")
+
+            # Must refuse without --confirm-human-approved
+            with self.assertRaises(ValueError):
+                upload_youtube_video(rel_dir, client_secret_path=sec_file, token_path=tok_file, confirm_human_approved=False)
+
+            # Dry-run passes
+            yt_dry = upload_youtube_video(
+                rel_dir,
+                client_secret_path=sec_file,
+                token_path=tok_file,
+                confirm_human_approved=True,
+                dry_run=True,
+            )
+            self.assertTrue(yt_dry["dry_run"] and yt_dry["ready"])
+
+            # Mocked chunked resumable upload (2 chunks of 1024 bytes) + thumbnail upload
+            yt_calls: list[tuple[str, str]] = []
+
+            def fake_yt_http(method: str, url: str, body: bytes, headers: dict[str, str], _timeout: float):
+                yt_calls.append((method, url))
+                if "oauth2.googleapis.com/token" in url:
+                    return 200, {}, json.dumps({"access_token": "yt_access_123"})
+                if "uploadType=resumable" in url:
+                    return 200, {"location": "https://upload.example/session/abc"}, ""
+                if url == "https://upload.example/session/abc":
+                    cr = headers.get("Content-Range", "")
+                    if cr.startswith("bytes 0-1023/"):
+                        return 308, {}, ""
+                    return 200, {}, json.dumps({"id": "dQw4w9WgXcQ"})
+                if "thumbnails/set" in url:
+                    return 200, {}, json.dumps({"items": []})
+                return 404, {}, "unexpected"
+
+            yt_live = upload_youtube_video(
+                rel_dir,
+                client_secret_path=sec_file,
+                token_path=tok_file,
+                confirm_human_approved=True,
+                dry_run=False,
+                http_request=fake_yt_http,
+                chunk_size=1024,
+            )
+            self.assertTrue(yt_live["ok"])
+            self.assertEqual(yt_live["url"], "https://youtu.be/dQw4w9WgXcQ")
+            self.assertTrue(yt_live["thumbnail_uploaded"])
+            self.assertEqual(len(yt_calls), 5)  # token + init + chunk1(308) + chunk2(200) + thumbnail
+            self.assertTrue((media_dir / "youtube_published.json").is_file())
+
+            # Promo bundle now auto-embeds the YouTube URL & Steam [previewyoutube=...] player!
+            prepare_promo_bundle(rel_dir, owner="alice")
+            steam_bb = (rel_dir / "promo" / "steam_guide_en.bbcode").read_text(encoding="utf-8")
+            reddit_md = (rel_dir / "promo" / "reddit_post.md").read_text(encoding="utf-8")
+            self.assertIn("[previewyoutube=dQw4w9WgXcQ;full][/previewyoutube]", steam_bb)
+            self.assertIn("https://youtu.be/dQw4w9WgXcQ", reddit_md)
+            manual_guide = (rel_dir / "promo" / "MANUAL_POST_GUIDE.md").read_text(encoding="utf-8")
+            self.assertIn("https://discord.gg/flat2vr", manual_guide)
+            self.assertIn("https://www.reddit.com/r/flat2vr/submit", manual_guide)
+            self.assertIn("Steam Community Guide", manual_guide)
+
 
 if __name__ == "__main__":
     unittest.main()

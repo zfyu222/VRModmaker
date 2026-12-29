@@ -51,7 +51,10 @@ signatures/
 *.pak
 *.exe.bak
 
-# Local machine overrides for external RE tool paths & social publishing channels/secrets
+# Local machine overrides for external RE tool paths & social/video publishing secrets
 tools.local.json
 publish.local.json
+youtube_client_secret.json
+youtube_token.json
+client_secret*.json
 .env.local
