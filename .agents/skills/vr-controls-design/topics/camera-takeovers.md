@@ -36,3 +36,45 @@ grapples or lunges, or to let the player fly a free camera around a paused scene
   moves (3 s) and a cap (10 s). A play that runs its course goes back to the game rather than
   freezing; only the player's own press freezes it. Controls still held at the end wait for their
   release.
+- **Three-State VR Camera & Comfort Law (Priority: Full 2D > 3D + Dynamic Vignette > Full 3D VR):**
+  1. **State 1 — Full 3D VR (1:1 6-DOF, no forced vignette):**
+     - Applies whenever head orientation is free AND there is no strong unanchored passive
+       acceleration — **including vehicles and platforms with a stable foreground visual reference
+       frame (cockpit, dashboard, windshield/A-pillars, cabin, elevator/lift cage, boat rail)
+       moving at calm/moderate speed** (the stationary frame acts as a natural anti-nausea anchor,
+       so do NOT force vignette; keep an optional user override).
+     - **Zero game-driven camera motion:** 100% strip `CameraShake`, headbob, skeletal head-bone
+       idle/breathing/seated sway, hit/headache wobble, and ambient pitch/yaw/roll/XYZ
+       micro-oscillations at both engine source and stereo camera boundary (only real 6-DOF HMD
+       motion and explicit player locomotion/turns may move the eyes).
+  2. **State 2 — 3D VR + Dynamic Comfort Vignette (Free head-look + unanchored or high-accel/high-speed motion):**
+     - Applies when head orientation stays free (NOT forcibly locked/rotated by the game), but the
+       player undergoes artificial locomotion or **unanchored / high-acceleration / rough passive
+       traversal**: stick smooth movement/sprint, **grappling hooks, ziplines, jump pads,
+       free-fall/drops, slides/dashes, or open-air high-speed vehicles / sharp drifts / heavy
+       bumps**.
+     - **Still 100% strip game Roll, forced pitch-to-anchor, `CameraShake`, and FOV warp** —
+       horizon stays strictly level; only real 6-DOF HMD motion controls view orientation.
+     - **Continuous gradient vignette:** scale smoothly with instantaneous linear/vertical
+       acceleration and angular velocity (smooth fade-in/out, no abrupt pop), live-adjustable and
+       disableable in the in-headset quick settings panel.
+     - **Grappling hooks / ziplines / passive traversal tools:** use 6-DOF hand-aim targeting with
+       clear anchor highlight + haptic confirmation (plus button fallback). Hold State 2 during
+       flight/swing; optionally offer Blink-Grapple where game design permits (must obey full
+       collision + unconditional `S_before \ S_after` trigger-exit symmetry). Only transition to
+       State 3 if a post-grapple animation (e.g., locked-look ledge mantle/finisher) genuinely
+       locks camera orientation, releasing back to 3D immediately when control resumes.
+  3. **State 3 — Full 2D (World-locked stationary flat 2D Cinema plane):**
+     - Applies ONLY when the game genuinely forces or locks head orientation/rotation (cutscenes,
+       locked-look climbs/mantles/finishers/get-ups/falls, forced roll, post-load camera flyovers)
+       and clean 3D decoupling (or stand-beside 3D spectator view) is unavailable.
+     - Keep strictly world-locked (never blocked by subtitles/dialogue): disable view-following
+       AND game-pitch UI coupling (e.g., UEVR `UI_FollowView=false`,
+       `VR_DecoupledPitchUIAdjust=false`, `UI_OverlayType=0`) AND freeze HMD rotation into the 2D
+       rendered camera so neither the screen quad nor the image inside it follows head movement or
+       wobbles with game pitch.
+     - **Anti-flicker hysteresis & prompt release:** read live look-lock / blend / animation signals
+       (e.g., `ViewBlocked`, `IsLookInputIgnored`, active camera blend/anim, locked look bounds,
+       forced roll) rather than blanketing broad posture contexts; ignore brief transient jolts
+       (`< 0.25 s`) and corner HUD toasts so 3D VR never flickers into 2D; release promptly back
+       to 3D as soon as look-lock ends or player control returns (never wait for camera glide-back).

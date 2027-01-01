@@ -21,7 +21,7 @@ Follow `.agents/skills/vr-game-design/SKILL.md` and read `.agents/skills/vr-cont
 Map every major phase from `GAMEPLAY_ANALYSIS.md` into how it plays and feels in VR:
 
 ### 2.1 Exploration, locomotion & traversal
-- Movement modes, turning, physical crouch/lean, ladders/climbing/swimming/mantling.
+- HL2-style hybrid locomotion by default (smooth stick walking + Jump-Only Teleport for jumps/gaps/ledges/vents with crouch-aware clearance & edge safety; no Full/Pure Teleport mode unless explicitly requested by the human owner), turning, physical crouch/lean, ladders/climbing/swimming/mantling.
 
 ### 2.2 Combat, weapons, tools & abilities
 - Hand aiming, two-handed handling, recoil feel, reload style (manual + quick/arcade option), melee/blocking, spells/abilities, custom VR aiming/reticle behavior.
@@ -29,8 +29,8 @@ Map every major phase from `GAMEPLAY_ANALYSIS.md` into how it plays and feels in
 ### 2.3 Item grabbing, inventory, consumables & body zones
 - Physical pickup/pull, throwables, consumables, holsters/belt/over-shoulder slots, and any **custom VR-native UI** (e.g., radial weapon/item wheel like HL2VR, 3D spell/tool orb wheel, handheld backpack/pouch).
 
-### 2.4 World interactables, puzzles & vehicles
-- Doors, levers, buttons, terminals, physics objects, puzzles, vehicles/mounts/cockpits.
+### 2.4 World interactables, puzzles, passive traversal & vehicles
+- Doors, levers, buttons, terminals, physics objects, puzzles, vehicles/mounts/cockpits (stable cockpit/cabin/elevator/boat-rail foreground frames stay in State 1 Full 3D VR at calm/moderate speed without forced vignette), and passive traversal tools (grappling hooks, ziplines, jump pads: 6-DOF hand-aim + anchor highlight + haptics + button fallback, State 2 continuous dynamic vignette, optional Blink-Grapple where design permits).
 
 ### 2.5 Menus, HUD, map, dialogue & cutscenes
 - How every flat HUD widget is re-imagined (diegetic wrist/weapon/body display, world-anchored markers, spatial floating panels, handheld 3D map/journal).
@@ -47,8 +47,11 @@ Explicitly highlight **new VR-exclusive UI or mechanics** added beyond the flat 
 
 ## 4. Comfort, anti-nausea & ergonomics design
 
-- **Resolution for every camera takeover** listed in `GAMEPLAY_ANALYSIS.md` (no forced roll, no head yanking, clean fades or virtual screen).
-- **Comfort-first defaults** (snap turn, vignette/tunneling options, smooth/teleport choices, seated calibration).
+- **Three-State VR Camera & Comfort Law (`Full 2D > 3D + Dynamic Vignette > Full 3D VR`):** resolve every camera takeover & passive traversal beat in `GAMEPLAY_ANALYSIS.md`:
+  - *State 1 (Full 3D VR, no forced vignette):* free head-look & calm motion (including vehicles/platforms with a stable cockpit/dashboard/cabin/lift-cage/boat-rail foreground reference), zero camera shake/headbob/idle sway.
+  - *State 2 (3D + Dynamic Vignette):* free head-look during stick locomotion or unanchored/high-accel/rough passive traversal (grappling hooks, ziplines, jump pads, free-fall/drops, slides/dashes, open-air high-speed/rough vehicles) — strictly level horizon (zero Roll, forced pitch-to-anchor, shake, FOV warp) + continuous acceleration/angular-velocity vignette (live-adjustable/disableable; optional Blink-Grapple where design permits).
+  - *State 3 (Full 2D Cinema):* world-locked stationary flat 2D screen ONLY when head orientation is genuinely forced/locked and clean 3D decoupling is unavailable, with `< 0.25 s` anti-flicker hysteresis and prompt release on control return.
+- **Comfort-first defaults** (snap turn, live-tunable dynamic vignette, HL2-style smooth walk + Jump-Only Teleport without default Full/Pure Teleport, seated calibration).
 - **Ergonomics & fatigue prevention** (avoiding gorilla-arm holds, repeatable gestures, accessible button fallback for every physical gesture).
 - **Spatial audio & haptic feel** (head-tracked spatial sound, semantic haptics for grabs, holsters, impacts, weapon states).
 

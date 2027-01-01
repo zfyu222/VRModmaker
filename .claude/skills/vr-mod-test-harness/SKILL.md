@@ -282,11 +282,14 @@ player locomotion or custom VR UI **must** pass these four checks before human h
      rising-edge grabs fail immediately unless backed by a brief grip-intent / focus grace window
      (`~0.15–0.22 s`).
 9. **Teleport `S_before \ S_after` exit-leak check, distance invariant & continuous cross-zone playthrough.**
-   - VR teleport MUST compute the physical trigger-volume set difference (`S_before \ S_after`) and
+   - **Any** VR teleport path (including default HL2-style **Jump-Only Teleport** and any
+     owner-requested full teleport) MUST validate collision/walkable clearance (no bare-coordinate
+     teleport), compute the physical trigger-volume set difference (`S_before \ S_after`), and
      unconditionally emit `Trigger Exit` on **every** left trigger family (area-culling/streaming,
      audio/reverb, NPC dialogue zones, stairs, doors — NEVER filter `EXIT` with an audio-only name
-     allowlist), backed by a **distance invariant guard** refusing synthetic input injection to any
-     NPC/interactable outside valid interaction range (e.g. `> 12 m`).
+     allowlist) plus symmetric doorway/portal bridging, backed by a **distance invariant guard**
+     refusing synthetic input injection to any NPC/interactable outside valid interaction range
+     (e.g. `> 12 m`).
    - **Exit-Leak Check**: For every trigger class in the scene (area culling, BGM/reverb, NPC dialogue,
      switches), E2E must enter the volume, **teleport out**, and assert the exited FSM/audio/visibility
      returned 100% to idle (no vanished exterior map, no stacked/overlapping BGM tracks, no remotely
@@ -361,6 +364,59 @@ SubAgent MUST inspect the actual `games/<slug>/mod/` source code directly agains
 - **Keep GM hooks strictly gated and inert in normal play.** Activate GM helpers ONLY when an
   explicit test environment variable is set (e.g. `<MOD>_TEST_SCENARIO=full_e2e`). Never bind
   always-on GM hotkeys in normal player sessions, and confirm normal launches keep GM dormant.
+- **Smoke-test the player entry script (`launch_vr.ps1`/`.cmd`/`.bat`), not only the inner binary.**
+  Wrap PowerShell pipeline filters in `@(...)` before indexing (`[0]`) so single-match results never unwrap to a scalar string.
+- **Real VR menu pointer & click (never bypass via internal functions):** Menus must render a visible
+  VR controller/laser beam + cursor reticle, and QA must click Start/Continue with the live VR ray +
+  Trigger (visually verifying the pointer in the menu capture).
+- **Monitor ALL forced camera takeovers from frame 1:** Never skip opening or scripted camera
+  animations; assert zero premature raw-3D frames across post-load gaps and forced-camera takeovers
+  until free-look genuinely stabilizes.
+- **Unskipped real-input opening playthrough smoke (first 2–3 real beats):** Never rely solely on
+  synthetic state overrides (`apply_state_override`). Drive at least one continuous unskipped
+  opening run with real inputs (`MainMenu -> NewGame -> first interact/pickup -> first native
+  dialogue/button prompt -> free walk`), capturing and visually inspecting a real eye PNG **at
+  every state transition** (catching transitional letterbox bars, gaze-interact softlocks, seated
+  smooth-turn leaks, and swallowed native buttons before headset handoff).
+- **Mid/late-game representative scene-warp smoke (2–3 slices):** Don't rely solely on prologue
+  eye captures — whenever the engine supports map/level warp (`Open <Map>` / `LoadScene`) or an
+  isolated QA save slot, verify **2–3 representative mid/late-game slices** (e.g., vehicle/cockpit,
+  dark interior lighting, late tool/combat) with real eye captures.
+- **Frame-time & hook-overhead budget gate:** Log mod Game-Thread hook `p50/p95/p99` µs,
+  Render-Thread overlay µs, and steady-state per-frame GPU/RTV allocations; gate on GT hook
+  **`p95 < 0.5 ms`** and **zero steady-state per-frame RTV/SRV/texture churn** to prevent VR
+  reprojection judder.
+- **Cross-Game Top-10 VR Pitfalls (Gate #6 & QA fast check):**
+  1. Unfocused-window UI click drop (dispatch focus-independent delegates, not focus-gated mouse clicks).
+  2. Unfocused-window render throttle/mute (`t.IdleWhenNotForeground=0` + background audio).
+  3. **Three-State VR Camera & Comfort Law (Priority: Full 2D > 3D + Dynamic Vignette > Full 3D VR):**
+     - **State 3 (Full 2D):** genuine forced/locked head orientation -> **world-locked stationary
+       flat 2D plane** (`UI_FollowView=false`, `VR_DecoupledPitchUIAdjust=false`, `0.000°` `xr-tape`
+       quad drift & zero HMD pan inside 2D), with `< 0.25 s` anti-flicker hysteresis (ignoring brief
+       jolts & HUD corner toasts) and prompt release when look-lock ends or control returns.
+     - **State 2 (3D + Dynamic Vignette):** free head-look + stick locomotion or unanchored/high-accel
+       passive traversal (grappling hooks, ziplines, jump pads, drops, slides, open-air high-speed/rough
+       vehicles) -> 100% strip game Roll, forced pitch-to-anchor, `CameraShake`, and FOV warp +
+       continuous acceleration/angular-velocity vignette (smooth fade, live-adjustable/disableable;
+       optional Blink-Grapple must obey collision & `S_before \ S_after` exit symmetry).
+     - **State 1 (Full 3D VR):** free head-look & calm motion (including vehicles/platforms with
+       stable cockpit/cabin/elevator/boat-rail visual reference) -> no forced vignette and zero
+       game-driven camera shake/headbob/skeletal breathing sway (`< 0.05°` rot & `< 0.2 cm` XYZ base
+       drift while still).
+  4. First-person helmet/body near-clipping under stereo IPD.
+  5. Dark-interior headlamp/flare glare blowout (clamp intensity & offset forward).
+  6. Missing hover highlight / `15–25 ms` haptic tick ("clicking air"), pasting a flat 2D
+     controller sticker on menus/radial overlays, invisible empty hands in 3D gameplay, permanent
+     black-box HUDs / 3D letterbox bars / accidental `L3+R3` debug-menu popups, or mismatched
+     prompt-close labels (every `[Press B to Close]` must actually close on `B`).
+  7. Cross-controller grip-angle mismatch (Quest/Index/Pico OpenXR `grip` vs `aim` + live tilt knob),
+     decoupled-pitch gaze failing to highlight low/high world interactables, raw flat-screen
+     smooth-turn stick leaking past VR Snap Turn in seated/interaction states, or **input/XInput
+     masks swallowing an unowned native game button/trigger** (e.g., masking `LT` radio/dialogue
+     under world-interact or distance guards — audit every mask against the native button table).
+  8. Double-gamma on `*_TYPELESS` OpenXR swapchains (`dstRtv->GetDesc().Format`).
+  9. Teleport `S_before \ S_after` trigger exit leaks & stale distant interactables.
+  10. Steady-state per-frame RTV/SRV/object-scan churn causing VR reprojection judder.
 
 ## Crashes and soak
 

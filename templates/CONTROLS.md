@@ -37,18 +37,16 @@ Dump the game's real bindings before filling this table. Every physical/gesture 
 
 Any nausea-inducing defect is **Severity 1** and preempts new features (`vr-feedback-loop`).
 
-### Forced camera takeovers (neutralize or fade)
-- [ ] Head bob & sprint/idle sway disabled or decoupled
-- [ ] Camera shake, hit flinch & recoil kept off the head pose (move weapon, never the head)
-- [ ] Zero game-driven roll on the head camera in every state
-- [ ] Scripted animations (executions, vaults, climbing, ladders, dialogue, lock-on) handled via world-moves-under-fixed-head, comfort fade, or virtual screen
+### Three-State VR Camera & Comfort Law (`Full 2D > 3D + Dynamic Vignette > Full 3D VR`)
+- [ ] **State 1 (Full 3D VR, no forced vignette):** head bob, sprint/idle/breathing/seated sway, `CameraShake`, hit flinch, recoil, and ambient micro-oscillations 100% stripped off the head pose; calm/moderate vehicles/platforms with a stable foreground visual reference (cockpit, dashboard, windshield/A-pillars, cabin, elevator cage, boat rail) exempt from forced vignette (optional user override only)
+- [ ] **State 2 (3D VR + Dynamic Comfort Vignette):** free head-look during stick movement/sprint or unanchored/high-acceleration/rough passive traversal (grappling hooks, ziplines, jump pads, free-fall/drops, slides/dashes, open-air high-speed/rough vehicles) — 100% strip game Roll, forced pitch-to-anchor, `CameraShake`, and FOV warp (level horizon) with smooth continuous vignette scaled by linear/vertical acceleration & angular velocity (live-adjustable and disableable in quick settings); grappling hooks/ziplines use 6-DOF hand-aim + anchor highlight + haptics (+ button fallback; optional Blink-Grapple obeys collision & `S_before \ S_after` trigger-exit symmetry)
+- [ ] **State 3 (Full 2D Cinema plane):** world-locked stationary flat 2D plane (`UI_FollowView=false`, frozen HMD rotation into 2D camera) ONLY when the game genuinely forces/locks head orientation and clean 3D decoupling (or stand-beside 3D view) is unavailable (cutscenes, locked-look climbs/mantles/finishers/get-ups/falls, forced roll, post-load flyovers), with `< 0.25 s` anti-flicker hysteresis (ignoring brief jolts & corner HUD toasts) and prompt release when look-lock ends or control returns
 - [ ] Death / ragdoll / respawn / loading transitions never yank the headset view
-- [ ] Cutscenes & full-screen videos presented cleanly (virtual screen / free head)
 
 ### Locomotion, turning & posture
 - [ ] Comfort-first defaults enabled (snap turn with configurable angle, smooth turn optional)
-- [ ] Locomotion direction selectable (head- or controller-relative); teleport where appropriate (preserving collisions, unconditional `S_before \ S_after` `Trigger Exit` symmetry, and interaction distance guards)
-- [ ] Optional comfort vignette / tunneling during artificial motion or vehicle turns
+- [ ] Default locomotion follows HL2-style hybrid (head- or controller-relative smooth walking + Jump-Only Teleport for jumps/gaps/ledges/vents with crouch clearance & edge safety; no Full/Pure Teleport unless owner-requested); every teleport path preserves upfront trigger audits, collisions/walkability, unconditional `S_before \ S_after` `Trigger Exit` + portal bridging, and interaction distance guards
+- [ ] Continuous dynamic vignette tuned for State 2 artificial/unanchored motion (exempting State 1 stable cockpit/cabin visual-reference vehicles unless user opts in)
 - [ ] Seated and standing/roomscale height offset + recenter binding supported
 - [ ] OpenXR `grip/pose` hand ergonomics verified (vertical handshake grip — thumbs `+Y`, palms inward, natural curved fingers, wrist UI on inner wrist — never flat palm-down "spatula" hands)
 

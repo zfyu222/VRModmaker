@@ -296,10 +296,17 @@ def _resolve_target_process_name(
 
 
 def _resolve_target_exe_path(release_dir: Path, exe_path: Path | None = None) -> Path:
-    """Resolve full path to target game executable from explicit arg or TARGET_PROFILE.md."""
+    """Resolve player VR entry path: explicit --exe, companion mod/scripts/launch_vr*.cmd/.bat, or TARGET_PROFILE.md."""
     if exe_path:
         return exe_path.resolve()
-    tp = release_dir.resolve().parent / "TARGET_PROFILE.md"
+    game_root = release_dir.resolve().parent
+    scripts_dir = game_root / "mod" / "scripts"
+    if scripts_dir.is_dir():
+        for name in ("launch_vr_dx11.cmd", "launch_vr.cmd", "launch_vr.bat"):
+            cand = scripts_dir / name
+            if cand.is_file():
+                return cand.resolve()
+    tp = game_root / "TARGET_PROFILE.md"
     if tp.is_file():
         txt = tp.read_text(encoding="utf-8", errors="ignore")
         m = re.search(r"Target executable:\s*`([^`]+)`", txt)

@@ -61,6 +61,9 @@ def evaluate_controls_log(
     require_turned_heading: bool = True,
     require_offcenter_turn: bool = False,
     min_offcenter_radius_m: float = 0.15,
+    require_stationary_stability: bool = False,
+    max_idle_pos_sway_m: float = 0.005,
+    max_idle_rot_sway_deg: float = 0.25,
     handedness_swap_sticks: bool = False,
     settle_frame: int = 20,
 ) -> dict[str, Any]:
@@ -370,6 +373,112 @@ def evaluate_controls_log(
         add("SKIP", "turn_zero_translation", "no stationary turn ticks found")
     else:
         add("SKIP", "turn_zero_translation", "controls.jsonl does not emit cam_pos yet")
+
+    # 6. Stationary idle zero-sway check (Three-State VR Camera & Comfort Law State 1/2: when HMD & sticks are still
+    #    in non-forced 3D VR, NO game mechanism — CameraShake, breathing bone sway, headbob, headache wobble — may move/rotate the camera!)
+    def _is_still_3d_pair(r0: dict[str, Any], r1: dict[str, Any]) -> bool:
+        if int(r0.get("frame", 0)) < settle_frame or int(r1.get("frame", 0)) < settle_frame:
+            return False
+        if r0.get("cinema_2d") or r1.get("cinema_2d"):
+            return False
+        ctx0, ctx1 = r0.get("context"), r1.get("context")
+        if ctx0 not in (None, "exploration", "npc_dialogue", "seated_free_look") or ctx1 != ctx0:
+            return False
+        for k in (move_key, turn_key):
+            s0, s1 = r0.get(k), r1.get(k)
+            if isinstance(s0, list) and len(s0) >= 2 and math.hypot(float(s0[0]), float(s0[1])) >= 0.05:
+                return False
+            if isinstance(s1, list) and len(s1) >= 2 and math.hypot(float(s1[0]), float(s1[1])) >= 0.05:
+                return False
+        if abs(float(r1.get("yaw", 0.0)) - float(r0.get("yaw", 0.0))) > 0.05:
+            return False
+        p0, p1 = r0.get("player_pos"), r1.get("player_pos")
+        if isinstance(p0, list) and isinstance(p1, list) and len(p0) >= 3 and len(p1) >= 3:
+            if math.sqrt(sum((float(p1[j]) - float(p0[j])) ** 2 for j in range(3))) > 0.002:
+                return False
+        h0, h1 = r0.get("hmd_pos"), r1.get("hmd_pos")
+        if isinstance(h0, list) and isinstance(h1, list) and len(h0) >= 3 and len(h1) >= 3:
+            if math.sqrt(sum((float(h1[j]) - float(h0[j])) ** 2 for j in range(3))) > 0.002:
+                return False
+        hr0, hr1 = r0.get("hmd_rot"), r1.get("hmd_rot")
+        if isinstance(hr0, list) and isinstance(hr1, list) and len(hr0) >= 3 and len(hr1) >= 3:
+            if max(_angle_diff_deg(float(hr1[j]), float(hr0[j])) for j in range(3)) > 0.05:
+                return False
+        return True
+
+    idle_bursts: list[list[dict[str, Any]]] = []
+    cur_burst: list[dict[str, Any]] = []
+    for i in range(1, len(rows)):
+        if _is_still_3d_pair(rows[i - 1], rows[i]):
+            if not cur_burst:
+                cur_burst.append(rows[i - 1])
+            cur_burst.append(rows[i])
+        else:
+            if len(cur_burst) >= 5:
+                idle_bursts.append(cur_burst)
+            cur_burst = []
+    if len(cur_burst) >= 5:
+        idle_bursts.append(cur_burst)
+
+    if idle_bursts:
+        max_pos_sway = 0.0
+        max_rot_sway = 0.0
+        worst_idle_info = ""
+        idle_tick_count = 0
+        for burst in idle_bursts:
+            idle_tick_count += len(burst)
+            # Peak-to-peak position drift (relative to burst start, subtracting any micro HMD drift)
+            cp_ref = burst[0].get("cam_pos")
+            hp_ref = burst[0].get("hmd_pos")
+            cr_ref = burst[0].get("cam_rot")
+            fwd_ref = _extract_cam_fwd_xz(burst[0])
+            for r in burst[1:]:
+                cp = r.get("cam_pos")
+                if isinstance(cp_ref, list) and isinstance(cp, list) and len(cp_ref) >= 3 and len(cp) >= 3:
+                    raw_d = math.sqrt(sum((float(cp[j]) - float(cp_ref[j])) ** 2 for j in range(3)))
+                    hp = r.get("hmd_pos")
+                    hmd_d = 0.0
+                    if isinstance(hp_ref, list) and isinstance(hp, list) and len(hp_ref) >= 3 and len(hp) >= 3:
+                        hmd_d = math.sqrt(sum((float(hp[j]) - float(hp_ref[j])) ** 2 for j in range(3)))
+                    sway_m = max(0.0, raw_d - hmd_d)
+                    if sway_m > max_pos_sway:
+                        max_pos_sway = sway_m
+                        worst_idle_info = f"frame={r.get('frame')} pos_sway={sway_m*100.0:.2f}cm"
+                cr = r.get("cam_rot")
+                if isinstance(cr_ref, list) and isinstance(cr, list) and len(cr_ref) >= 3 and len(cr) >= 3:
+                    rot_d = max(_angle_diff_deg(float(cr[j]), float(cr_ref[j])) for j in range(3))
+                    if rot_d > max_rot_sway:
+                        max_rot_sway = rot_d
+                        worst_idle_info = f"frame={r.get('frame')} rot_sway={rot_d:.2f}deg"
+                elif fwd_ref is not None:
+                    fwd_cur = _extract_cam_fwd_xz(r)
+                    if fwd_cur is not None:
+                        dot_f = max(-1.0, min(1.0, fwd_ref[0] * fwd_cur[0] + fwd_ref[1] * fwd_cur[1]))
+                        ang_f = math.degrees(math.acos(dot_f))
+                        if ang_f > max_rot_sway:
+                            max_rot_sway = ang_f
+                            worst_idle_info = f"frame={r.get('frame')} fwd_sway={ang_f:.2f}deg"
+
+        if max_pos_sway <= max_idle_pos_sway_m and max_rot_sway <= max_idle_rot_sway_deg:
+            add(
+                "PASS",
+                "stationary_camera_zero_sway",
+                f"{len(idle_bursts)} idle window(s) ({idle_tick_count} ticks): max pos_sway={max_pos_sway*100.0:.2f}cm (limit {max_idle_pos_sway_m*100.0:.2f}cm), max rot_sway={max_rot_sway:.2f}deg (limit {max_idle_rot_sway_deg:.2f}deg)",
+            )
+        else:
+            add(
+                "FAIL",
+                "stationary_camera_zero_sway",
+                f"non-forced 3D camera wobbled while player/HMD were still ({worst_idle_info}; pos={max_pos_sway*100.0:.2f}cm limit {max_idle_pos_sway_m*100.0:.2f}cm, rot={max_rot_sway:.2f}deg limit {max_idle_rot_sway_deg:.2f}deg — strip CameraShake/breathing/headbob!)",
+            )
+    elif require_stationary_stability:
+        add(
+            "FAIL",
+            "stationary_camera_zero_sway",
+            "--require-stationary-stability set, but no stationary 3D idle window (>=5 consecutive still ticks) was recorded",
+        )
+    else:
+        add("SKIP", "stationary_camera_zero_sway", "no >=5-tick stationary idle window found")
 
     has_fail = any(c["status"] == "FAIL" for c in checks)
     has_inc = any(c["status"] == "INCONCLUSIVE" for c in checks)

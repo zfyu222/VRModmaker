@@ -557,6 +557,29 @@ class TestPlaybookAndStereoHarness(unittest.TestCase):
             self.assertEqual(p_leg.returncode, 2, p_leg.stdout + p_leg.stderr)
             self.assertIn("VERDICT INCONCLUSIVE", p_leg.stdout)
 
+            # 9. Known-BAD stationary idle camera sway (1.8 cm breathing / 1.2 deg CameraShake while HMD & sticks are still!)
+            wobble_idle = [
+                {"frame": 25 + i, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67 + 0.018 * (i % 2), 0.0], "cam_rot": [1.2 * (i % 2), 0.0, 0.6 * (i % 2)], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.35, 0.0, 0.25], "hmd_rot": [0.0, 0.0, 0.0], "player_pos": [0.0, -25.57, 0.0], "stick_l": [0.0, 0.0], "stick_r": [0.0, 0.0], "verdict_errors": 0}
+                for i in range(6)
+            ] + [dict(r, frame=r["frame"] + 20) for r in offcenter_ok_rows]
+            p_wob_f = tdir / "wobble_idle.jsonl"
+            write_jsonl(p_wob_f, wobble_idle)
+            p_wob = _run_cli("verify-controls", str(p_wob_f), "--require-stationary-stability")
+            self.assertEqual(p_wob.returncode, 1, p_wob.stdout + p_wob.stderr)
+            self.assertIn("stationary_camera_zero_sway", p_wob.stdout)
+
+            # 10. Known-GOOD stationary idle camera (0.0 cm / 0.0 deg sway) passes --require-offcenter-turn --require-stationary-stability
+            steady_idle = [
+                {"frame": 25 + i, "context": "exploration", "yaw": 0.0, "cam_fwd": [0.0, 1.0], "cam_pos": [0.0, -24.67, 0.0], "cam_rot": [0.0, 0.0, 0.0], "cam_y": -24.67, "orig_cam_y": -24.67, "hmd_pos": [0.35, 0.0, 0.25], "hmd_rot": [0.0, 0.0, 0.0], "player_pos": [0.0, -25.57, 0.0], "stick_l": [0.0, 0.0], "stick_r": [0.0, 0.0], "verdict_errors": 0}
+                for i in range(6)
+            ] + [dict(r, frame=r["frame"] + 20) for r in offcenter_ok_rows]
+            p_std_f = tdir / "steady_idle.jsonl"
+            write_jsonl(p_std_f, steady_idle)
+            p_std = _run_cli("verify-controls", str(p_std_f), "--require-offcenter-turn", "--require-stationary-stability")
+            self.assertEqual(p_std.returncode, 0, p_std.stdout + p_std.stderr)
+            self.assertIn("VERDICT PASS", p_std.stdout)
+            self.assertIn("stationary_camera_zero_sway", p_std.stdout)
+
     def test_verify_scene_audit_contracts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)

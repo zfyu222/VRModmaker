@@ -162,6 +162,9 @@ def _cmd_verify_controls(args: argparse.Namespace) -> int:
         min_heading_spread_deg=args.min_heading_spread,
         require_turned_heading=not args.no_require_turned_heading,
         require_offcenter_turn=args.require_offcenter_turn,
+        require_stationary_stability=args.require_stationary_stability,
+        max_idle_pos_sway_m=args.max_idle_pos_sway,
+        max_idle_rot_sway_deg=args.max_idle_rot_sway,
         handedness_swap_sticks=args.swap_sticks,
     )
     if args.json:
@@ -698,6 +701,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctl.add_argument("--min-heading-spread", type=float, default=45.0, help="Min heading spread (deg) across walk samples (default 45).")
     p_ctl.add_argument("--no-require-turned-heading", action="store_true", help="Do not fail if walking was only tested at one heading.")
     p_ctl.add_argument("--require-offcenter-turn", action="store_true", help="Fail if stationary turns were only tested near roomscale origin (hmd_xz < 0.15m).")
+    p_ctl.add_argument("--require-stationary-stability", action="store_true", help="Fail unless >=5-tick stationary 3D idle window proves zero CameraShake/breathing sway.")
+    p_ctl.add_argument("--max-idle-pos-sway", type=float, default=0.005, help="Max stationary 3D camera XYZ sway in meters (default 0.005 = 0.5cm).")
+    p_ctl.add_argument("--max-idle-rot-sway", type=float, default=0.25, help="Max stationary 3D camera pitch/yaw/roll sway in degrees (default 0.25).")
     p_ctl.add_argument("--swap-sticks", action="store_true", help="Treat stick_r as movement and stick_l as turn.")
     p_ctl.add_argument("--json", action="store_true", help="Print JSON output.")
     p_ctl.set_defaults(func=_cmd_verify_controls)

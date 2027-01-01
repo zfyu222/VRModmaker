@@ -52,6 +52,12 @@ from a wrong button and reports "shove the hand in and hope".
 Choose a stable cockpit or external view independently of steering input. Retain gamepad,
 keyboard or wheel controls where appropriate; virtual steering is an optional interaction.
 
+- **Stable foreground visual reference (State 1 vignette exemption):** vehicles and platforms with
+  a stationary foreground frame (cockpit, dashboard, windshield/A-pillars, cabin, elevator/lift
+  cage, boat rail) moving at calm/moderate speed provide a natural anti-nausea anchor — stay in
+  **State 1 (Full 3D VR, no forced vignette; optional user override)**. Escalate to **State 2
+  (3D + Dynamic Comfort Vignette)** for open-air high-speed vehicles, sharp drifts, or heavy bumps,
+  while always stripping game Roll, `CameraShake`, and FOV warp ([camera takeovers](camera-takeovers.md)).
 - Identify steering, throttle, brake, reverse and context-specific actions. Keep analog values
   analog rather than turning them into repeated button taps unless the game requires that.
 - Virtual steering needs a defined grip, centre, range and release behaviour. Measure the game's
@@ -61,6 +67,21 @@ keyboard or wheel controls where appropriate; virtual steering is an optional in
   release/re-arm where needed. Test entry, exit, pause, focus and tracking loss.
 - Calibrate seated reach and camera placement separately from standing movement. Don't inherit
   head-relative walking, character-facing rules or body zones automatically.
+
+## Grappling hooks, ziplines and passive traversal tools
+
+- **6-DOF targeting & feedback:** aim anchors with the tracked hand ray, showing a crisp anchor
+  highlight and haptic confirmation (always keep an ergonomic button fallback).
+- **State 2 flight/swing comfort:** keep free 6-DOF head-look with a **continuous gradient
+  vignette** scaled to instantaneous linear/vertical acceleration and angular velocity (smooth
+  fade-in/out, live-adjustable and disableable in quick settings). Always 100% strip game Roll,
+  forced pitch-to-anchor, `CameraShake`, and FOV warp so the horizon stays strictly level.
+- **Optional Blink-Grapple:** where level/game design permits, offer an optional Blink-Grapple
+  comfort toggle; it must obey full collision/walkable clearance and unconditional
+  `S_before \ S_after` trigger-exit symmetry ([defaults](defaults.md)).
+- **Post-grapple State 3 boundary:** escalate to **State 3 (world-locked 2D Cinema)** ONLY if a
+  post-grapple animation (e.g., locked-look ledge mantle or finisher) genuinely locks camera
+  orientation, releasing immediately back to 3D when look-lock ends or control resumes.
 
 ## Shared interaction ownership
 

@@ -152,13 +152,15 @@ throwaway build before designing around it:
   3. Record the original `Main Camera.transform.localPosition.y` **before** overriding transforms so
      standing VR height matches the original game rather than stacking a hardcoded `1.60 m` on top
      of a mid-body capsule root.
-- **Teleport & physics trigger-volume symmetry trap (all engines):** Before adding VR teleport,
-  audit how the engine dispatches `OnTriggerEnter` / `OnTriggerExit` / overlap events when a player
-  capsule is repositioned (e.g., Unity 5.x silently drops `OnTriggerExit` when disabling
-  `CharacterController` to change `transform.position`, which can leave area-culling volumes stuck
-  deactivating the entire exterior map, audio reverb stuck, or doors/scripts desynced!). Inventory
-  all area-culling, audio, doorway, and quest trigger volumes during research and design teleport
-  to preserve collision and symmetric `Enter`/`Exit` semantics identically to normal walking.
+- **Teleport & physics trigger-volume symmetry trap (all engines):** Before implementing **any**
+  VR teleport path (including the default HL2-style **Jump-Only Teleport** for jumps/gaps/ledges,
+  or any owner-requested full teleport), audit how the engine dispatches `OnTriggerEnter` /
+  `OnTriggerExit` / overlap events when a player capsule is repositioned (e.g., Unity 5.x silently
+  drops `OnTriggerExit` when disabling `CharacterController` to change `transform.position`, which
+  can leave area-culling volumes stuck deactivating the entire exterior map, audio reverb stuck, or
+  doors/scripts desynced!). Inventory all area-culling, audio, doorway/portal, and quest trigger
+  volumes upfront during research and design every teleport path to preserve collision, walkable/crouch
+  clearance, portal bridging, and unconditional `S_before \ S_after` `Enter`/`Exit` symmetry.
 - Release players may lack profiler markers and ignore per-camera render-setting overrides that
   read back as set. Toggle a feature at its source and check the image changed.
 

@@ -15,20 +15,15 @@ description: Produce the original flat-game gameplay breakdown (GAMEPLAY_ANALYSI
 
 ## Step 1 — Original gameplay analysis (`GAMEPLAY_ANALYSIS.md`)
 
-Using reverse-engineering findings (decompiled scripts/classes, unpacked UI/item/animation/binding
-data via `vrmod.py rea` / `dnSpy` / `umodel` / `GDRE` / `AssetRipper`) plus gameplay observation,
-document **how the flat-screen game actually works** in `GAMEPLAY_ANALYSIS.md`:
+Walk through the flat-screen game **chronologically from Boot/Title → Prologue/Chapter 1 → Mid/Late Chapters → Climax/All Endings/Side Modes** (full playthrough traversal — not just a high-level summary), cross-checking against `RE & Tech Researcher`'s **asset/tool/interactable/widget name inventory** (names only, zero hook difficulty) plus walkthrough/observation data so no concrete object, console, or late-game sequence is skipped. Focus especially on **interactions and camera ownership**:
 
-- **Core gameplay loop & full player flow**: boot/menus -> exploration/levels -> combat/puzzles/
-  crafting/strategy -> dialogue/cutscenes -> inventory/map/saving -> fail/respawn.
-- **Original camera & takeover catalog**: perspective(s), FOV changes, head bob, camera shake,
-  hit flinch, executions, climbing, ladders, dialogue zooms, lock-on, death/ragdoll, cutscenes.
-- **Complete interaction & system inventory**: movement, weapons/tools, item pickup/storage/
-  consumables/throwables, world interactables (doors, levers, terminals, loot), vehicles/mounts,
-  and exact input semantics (tap, hold, charge, chord, cursor/aiming).
-- **UI/HUD/feedback anatomy**: every HUD widget, crosshair, prompt, menu, map, subtitle, and
-  screen-space damage/status overlay.
-- **Flat-to-VR friction list**: every flat-screen mechanic that will cause nausea, eye strain,
+- **Chronological playthrough & camera-takeover ledger**: every chapter/beat's perspective(s),
+  FOV shifts, head bob/shake, hit flinch, wake-ups, climbs, ladders, dialogues, close-up lock-ons,
+  vehicles, death/ragdoll, and cutscenes.
+- **Per-object interaction & UI inventory**: every concrete weapon, tool, pickup, consumable,
+  door/lever/valve/terminal/minigame, vehicle, HUD/menu/sub-menu/popup/cursor, and exact input
+  semantics (tap, hold, charge, chord, cursor/aiming).
+- **Flat-to-VR friction list**: every flat-screen mechanic that causes nausea, eye strain,
   clumsiness, or immersion breaks if left unchanged.
 
 ## Step 2 — Full-read VR design fundamentals + benchmark top VR games/mods
@@ -55,9 +50,19 @@ Before writing `VR_DESIGN.md`:
 | Third-person, tabletop, diorama, strategy | *Moss* (embodied presence assisting a miniature hero + physical world interaction), *Demeo* (grab-to-pan/rotate/zoom tabletop board, tilted hand cards), *Astro Bot* |
 | Cutscenes, conversations, menus, maps | *Resident Evil 4 VR* / *RE2/3/7/8 VR* (clean cinema screen for pre-rendered/forced-camera cuts, world-space interactable panels), *Into the Radius* (physical handheld map/notebook) |
 
-## Step 3 — Write the pure VR design blueprint (`VR_DESIGN.md`)
+## Step 3 — Lightweight dual-perspective brainstorm & pure VR blueprint (`VR_DESIGN.md`)
 
-Write `VR_DESIGN.md` with **strict design purity**:
+Before drafting `VR_DESIGN.md`, run **1 lightweight parallel brainstorm round** (2 short isolated
+briefs, `<= 500` words each, zero RE/hook details) to prevent premature conservative convergence:
+- **Perspective A (Radical Immersion & Physical Craft):** propose bold, tactile native-VR
+  redesigns for the game's signature tools, objects, vehicles, puzzles, and diegetic UI.
+- **Perspective B (Zero-Friction Comfort & UX):** cover the first 60 seconds, every menu/popup/
+  terminal VR pointer, every forced camera takeover/cutscene, long-session ergonomics, and seated/
+  one-handed accessibility.
+
+The main `VR Experience Designer` synthesizes both briefs into `VR_DESIGN.md` with **strict design
+purity** and tags every feature **`P0` (Must-Ship Signature VR Experience & Comfort Floor)** or
+**`P1` (Bonus Depth)** so Gate #6 enforces 1-to-1 `P0` implementation compliance:
 
 - **Zero technical implementation details**: no memory addresses, no hook names, no D3D/OpenXR API
   calls, no C++/C# class names, no "this looks hard to implement so let's skip it."
@@ -74,11 +79,44 @@ Write `VR_DESIGN.md` with **strict design purity**:
 - **Comfort & accessibility baked in**: every camera takeover has a clear VR solution, comfort-first
   defaults are specified, arm-fatigue risks are avoided, left-handed play is first-class, and every
   physical/gesture action has an ergonomic button fallback.
+- **Default locomotion standard (HL2-style Hybrid: Smooth Walking + Jump-Only Teleport)**: for
+  on-foot games, design normal traversal around smooth stick locomotion (head-relative default,
+  controller-relative option) paired with **Jump-Only Teleport** (assisting/replacing jumps,
+  crossing gaps, and reaching ledges/platforms, with crouch-aware clearance for low spaces/vents
+  and edge safety where applicable). **Do NOT design a Full/Pure Teleport locomotion mode by
+  default** — full/pure teleport-only traversal frequently causes trigger/clipping bugs and breaks
+  flat-screen level/gameplay design; include it only when explicitly requested by the human owner
+  for a game whose design permits it.
+- **Three-State VR Camera & Comfort Law (Priority: Full 2D > 3D + Dynamic Vignette > Full 3D VR)**:
+  - **State 1 (Full 3D VR, no forced vignette):** free head-look with no strong unanchored
+    acceleration — including vehicles/platforms with a stable foreground visual reference (cockpit,
+    dashboard, windshield/A-pillars, cabin, elevator cage, boat rail) at calm/moderate speed (do
+    NOT force vignette; keep optional user override). Zero camera shake, headbob, or idle/seated sway.
+  - **State 2 (3D VR + Dynamic Comfort Vignette):** free head-look during stick movement/sprint or
+    unanchored/high-acceleration/rough passive traversal (grappling hooks, ziplines, jump pads,
+    free-fall/drops, slides/dashes, open-air high-speed/rough vehicles). Keep horizon strictly level
+    (zero Roll, forced pitch-to-anchor, shake, or FOV warp) with a smooth continuous vignette scaled
+    by acceleration/angular velocity (live-adjustable and disableable). Grappling hooks/ziplines use
+    6-DOF hand-aim + anchor highlight + haptic confirmation (plus button fallback; optional
+    Blink-Grapple where design permits).
+  - **State 3 (Full 2D Cinema plane):** world-locked stationary flat 2D screen ONLY when the game
+    genuinely forces/locks head orientation and clean 3D decoupling (or stand-beside 3D view) is
+    unavailable (cutscenes, locked-look climbs/mantles/finishers/falls, forced roll), with
+    anti-flicker hysteresis ignoring brief jolts (`< 0.25 s`) & corner toasts and prompt release
+    when player control returns.
 - **Bilingual VR UI & localization readiness**: whenever the game supports Chinese (either official
   Chinese OR via a Chinese localization patch), design every mod-added VR text surface (VR menus,
   settings panels, floating tooltips, prompts, diegetic labels, subtitles) for **both English and
   Simplified Chinese**, automatically following the player's active game language with clean line
   wrapping, readable spacing, and zero missing-glyph boxes.
+- **In-headset quick settings & 3D spatial-first UX (`P0`)**: include a compact **1-page bilingual
+  in-headset quick settings panel** (live-writable height, turn, vignette, handedness, grip tilt,
+  2D-cinema toggle, language — so players never take off the headset to edit INI files), prefer
+  **true 3D world-space interaction/UI** (real 3D 6-DOF controllers/hands in menus, radial overlays
+  AND empty-handed 3D gameplay when flat arms stay lowered; 3D rays & diegetic wrist-glance HUDs —
+  never permanent black-bordered boxes or flat cinematic letterbox bars in 3D VR), pair native flat
+  prompts with an unobtrusive **runtime companion VR prompt badge** (visible only when a native
+  hint is active), and confirm hover/clicks with crisp visual highlight + a `15–25 ms` haptic tick.
 - **Readable vision**: anyone reading `VR_DESIGN.md` should be able to vividly picture how the game
   looks, feels, and plays once inside the headset.
 
@@ -92,7 +130,7 @@ Give the reviewer SubAgent:
 2. The exact review rubric below:
    - **Coverage against original gameplay**: Is every gameplay loop, context, camera takeover, UI screen, item/weapon type, and edge case from `GAMEPLAY_ANALYSIS.md` accounted for?
    - **VR-native ambition & creativity**: Did the author settle for lazy flat-screen ports anywhere a custom VR-native UI or spatial mechanic (like HL2VR weapon wheels, diegetic wrist displays, handheld maps, physical holsters/tools) would clearly make the experience far better?
-   - **Comfort & anti-nausea rigor**: Any remaining forced head movement, camera roll, zero-depth HUD, eye strain, or "gorilla arm" fatigue traps? Are seated, standing, and left-handed players served?
+   - **Comfort & anti-nausea rigor**: Does the design follow the **Three-State VR Camera & Comfort Law** (zero shake/sway + cockpit reference exemption in State 1; continuous acceleration/angular-velocity vignette + level horizon for unanchored/high-accel passive traversal like grappling/ziplines in State 2; world-locked 2D Cinema only on genuine forced head-lock with `< 0.25 s` anti-flicker hysteresis in State 3)? Any remaining forced roll, zero-depth HUD, eye strain, or "gorilla arm" fatigue traps? Are seated, standing, and left-handed players served?
    - **Gameplay tempo & ergonomics**: Do the proposed VR mechanics match the game's pacing and feel fun across hours of play, with clean button fallbacks?
    - **Pure-design discipline**: Did technical implementation excuses or low-level code details leak into `VR_DESIGN.md`?
 3. Require the reviewer to return:
