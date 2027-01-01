@@ -1545,5 +1545,193 @@ class TestManualGateReleaseWorkflow(unittest.TestCase):
             self.assertIn("Steam Community Guide", manual_guide)
 
 
+class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
+    def test_design_cards_schema_index_and_first_principles_integrity(self) -> None:
+        a_bench = SKILLS_DIR / "vr-game-design" / "benchmarks"
+        c_bench = CLAUDE_SKILLS_DIR / "vr-game-design" / "benchmarks"
+        self.assertTrue(a_bench.is_dir())
+        self.assertTrue(c_bench.is_dir())
+
+        # Exact SHA-256 parity for benchmarks directory including FIRST_PRINCIPLES.md
+        a_snap = _dir_snapshot(a_bench)
+        c_snap = _dir_snapshot(c_bench)
+        self.assertEqual(set(a_snap.keys()), set(c_snap.keys()))
+        for rel, data in a_snap.items():
+            self.assertEqual(
+                hashlib.sha256(data).hexdigest(),
+                hashlib.sha256(c_snap[rel]).hexdigest(),
+                f"Benchmark mirror SHA-256 mismatch: {rel}",
+            )
+
+        # Tier-0 FIRST_PRINCIPLES.md exists, stays lean, is open/evolvable, has >=9 unique FP-## axes, and is linked from SKILL.md & INDEX.md
+        fp_path = a_bench / "FIRST_PRINCIPLES.md"
+        self.assertTrue(fp_path.is_file())
+        self.assertLessEqual(fp_path.stat().st_size, 8000, "FIRST_PRINCIPLES.md should stay ultra-lean (<8 KB)")
+        fp_text = fp_path.read_text(encoding="utf-8")
+        self.assertIn("Evolution Rule", fp_text)
+        fp_ids = re.findall(r"^##\s+(FP-\d{2})\s*:", fp_text, flags=re.MULTILINE)
+        self.assertEqual(len(fp_ids), len(set(fp_ids)), f"Duplicate FP-## IDs: {fp_ids}")
+        self.assertGreaterEqual(len(fp_ids), 9)
+        for i in range(1, 10):
+            self.assertIn(f"FP-{i:02d}", fp_ids)
+
+        # English-only KB policy: zero CJK characters inside benchmarks/*.md
+        cjk_re = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+        for md_file in sorted(a_bench.glob("*.md")):
+            text = md_file.read_text(encoding="utf-8")
+            self.assertIsNone(cjk_re.search(text), f"Non-English CJK text found in English-only KB file: {md_file.name}")
+
+        # Standing English-only KB & lookup rule present in always-loaded project rule docs & synced skills
+        for doc_rel in (
+            "AGENTS.md",
+            "templates/AGENTS.md",
+            ".agents/skills/vr-game-design/SKILL.md",
+            ".agents/skills/vr-playbook-lookup/SKILL.md",
+            ".claude/skills/vr-game-design/SKILL.md",
+            ".claude/skills/vr-playbook-lookup/SKILL.md",
+        ):
+            doc_text = (REPO_ROOT / doc_rel).read_text(encoding="utf-8").lower()
+            self.assertIn("english-only", doc_text, f"Standing English-only KB/lookup rule missing from {doc_rel}")
+            self.assertIn("translate non-english", doc_text, f"Translation guidance missing from {doc_rel}")
+
+        # Templates include FP-09 and Native Button Ownership Matrix
+        vr_design_tpl = (REPO_ROOT / "templates" / "VR_DESIGN.md").read_text(encoding="utf-8")
+        self.assertIn("FP-09", vr_design_tpl)
+        controls_tpl = (REPO_ROOT / "templates" / "CONTROLS.md").read_text(encoding="utf-8")
+        self.assertIn("Native Button Ownership vs. Mod Intercept/Pass-Through Matrix", controls_tpl)
+        self.assertIn("Zero Silent Masking Rule", controls_tpl)
+
+        skill_text = (SKILLS_DIR / "vr-game-design" / "SKILL.md").read_text(encoding="utf-8")
+        index_text = (a_bench / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("FIRST_PRINCIPLES.md", skill_text)
+        self.assertIn("FIRST_PRINCIPLES.md", index_text)
+        for fp_id in fp_ids:
+            self.assertIn(fp_id, index_text, f"{fp_id} missing from benchmarks/INDEX.md")
+
+        # Validate all DESIGN-### cards across topic files
+        topic_files = [
+            "locomotion-and-traversal.md",
+            "combat-weapons-and-physics.md",
+            "tools-vehicles-and-cockpits.md",
+            "ui-inventory-narrative-and-puzzles.md",
+        ]
+        seen_ids: list[str] = []
+        required_fields = (
+            "Keywords:",
+            "Benchmarks:",
+            "Core VR Pattern:",
+            "When to Use:",
+            "Flat-to-VR Pitfalls & Guardrails:",
+            "Related Rules:",
+        )
+        for fname in topic_files:
+            fpath = a_bench / fname
+            self.assertTrue(fpath.is_file(), f"Missing benchmark topic file: {fname}")
+            text = fpath.read_text(encoding="utf-8")
+            matches = list(re.finditer(r"^##\s+(DESIGN-\d{3})\s*:\s*(.+)$", text, flags=re.MULTILINE))
+            self.assertGreater(len(matches), 0, f"No DESIGN-### cards in {fname}")
+            for idx, m in enumerate(matches):
+                cid = m.group(1)
+                seen_ids.append(cid)
+                start = m.end()
+                end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+                card_body = text[start:end]
+                for field in required_fields:
+                    self.assertIn(field, card_body, f"{cid} in {fname} missing field {field}")
+                self.assertIn(cid, index_text, f"{cid} not indexed in benchmarks/INDEX.md")
+
+        self.assertEqual(len(seen_ids), len(set(seen_ids)), f"Duplicate DESIGN-### IDs: {seen_ids}")
+        self.assertGreaterEqual(len(seen_ids), 23)
+
+    def test_lookup_design_and_principles_english_recall(self) -> None:
+        # lookup --help states English-only policy & FP-01..FP-09
+        hlp = _run_cli("lookup", "--help")
+        self.assertEqual(hlp.returncode, 0, hlp.stderr)
+        self.assertIn("English-only", hlp.stdout)
+        self.assertIn("FP-01..FP-09", hlp.stdout)
+
+        # --principles lists all active FP-## axes cleanly (open set, >=9)
+        pr = _run_cli("lookup", "--principles", "--json")
+        self.assertEqual(pr.returncode, 0, pr.stderr)
+        pr_data = json.loads(pr.stdout)
+        fp_ids = [item["id"] for item in pr_data["principles"]["items"]]
+        self.assertGreaterEqual(len(fp_ids), 9)
+        self.assertEqual(fp_ids[:9], [f"FP-{i:02d}" for i in range(1, 10)])
+
+        # Crisp English mechanic & pilot queries must recall the right card at rank #1
+        expected_top1 = {
+            "grapple": "DESIGN-002",
+            "sniper scope": "DESIGN-010",
+            "cockpit": "DESIGN-015",
+            "rover cockpit": "DESIGN-015",
+            "weapon wheel": "DESIGN-008",
+            "backpack": "DESIGN-020",
+            "climbing": "DESIGN-005",
+            "climbing ledge": "DESIGN-005",
+            "stealth": "DESIGN-007",
+            "console switch": "DESIGN-022",
+            "tabletop": "DESIGN-023",
+            "walkie-talkie": "DESIGN-016",
+            "radio dialogue choice": "DESIGN-016",
+            "slope teleport": "DESIGN-001",
+            "helmet visor": "FP-02",
+            "carry body": "FP-02",
+            "remote drone probe": "FP-01",
+            "laser designator": "FP-04",
+            "cutscene camera takeover": "DESIGN-021",
+            "novel": "FP-08",
+            "DESIGN-014": "DESIGN-014",
+            "FP-01": "FP-01",
+            "FP-09": "FP-09",
+        }
+        for query, expected_id in expected_top1.items():
+            proc = _run_cli("lookup", "--design", query, "--limit", "5", "--json")
+            self.assertEqual(proc.returncode, 0, f"lookup --design {query!r} failed: {proc.stderr}")
+            data = json.loads(proc.stdout)
+            matches = data["design"]["matches"]
+            self.assertGreater(len(matches), 0, f"Zero hits for query {query!r}")
+            self.assertEqual(
+                matches[0]["id"],
+                expected_id,
+                f"Expected {expected_id} at #1 for {query!r}, got {[(m['id'], m['score']) for m in matches[:3]]}",
+            )
+
+        # Multi-card pilot queries must surface all key target cards in top results
+        expected_top3_sets = {
+            "comic journal": {"FP-09", "DESIGN-022", "DESIGN-016"},
+            "optical zoom telemeter": {"FP-02", "DESIGN-010"},
+            "handheld scanner detector": {"DESIGN-014", "DESIGN-020"},
+            "radio dialogue choice": {"DESIGN-016", "FP-09"},
+            "slope teleport": {"DESIGN-001", "FP-06"},
+            "remote drone probe": {"FP-01", "DESIGN-021"},
+        }
+        for query, expected_ids in expected_top3_sets.items():
+            proc = _run_cli("lookup", "--design", query, "--limit", "5", "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            top3 = {m["id"] for m in json.loads(proc.stdout)["design"]["matches"][:3]}
+            self.assertTrue(
+                expected_ids.issubset(top3),
+                f"Expected {expected_ids} in top 3 for {query!r}, got {top3}",
+            )
+
+        # "first principles" recalls all FP-01..FP-09
+        proc = _run_cli("lookup", "--design", "first principles", "--limit", "10", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ids = {m["id"] for m in json.loads(proc.stdout)["design"]["matches"]}
+        for i in range(1, 10):
+            self.assertIn(f"FP-{i:02d}", ids, f"FP-{i:02d} not recalled for 'first principles'")
+
+        # Non-ASCII/CJK query emits a concise English-only hint when no strong hits match
+        zh_json = _run_cli("lookup", "--design", "漫游车座舱", "--limit", "5", "--json")
+        self.assertEqual(zh_json.returncode, 0, zh_json.stderr)
+        zh_data = json.loads(zh_json.stdout)["design"]
+        self.assertEqual(zh_data["matches"], [])
+        self.assertIn("English-only", zh_data.get("hint", ""))
+        zh_txt = _run_cli("lookup", "--design", "漫游车座舱", "--limit", "5")
+        self.assertEqual(zh_txt.returncode, 0, zh_txt.stderr)
+        self.assertIn("Hint:", zh_txt.stdout)
+        self.assertIn("English-only", zh_txt.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

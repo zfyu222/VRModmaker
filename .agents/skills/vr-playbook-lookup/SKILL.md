@@ -7,11 +7,21 @@ description: Query the vendored vr-modding-playbook knowledge base, reference C+
 
 Never read 100–350 KB playbook chapters end-to-end. Route by symptom, pattern ID, or engine/API using `vrmod.py lookup`, read only the matched section, and tag every claim with its evidence grade.
 
+> **Standing Rule — English-Only Knowledge Base & Lookup:** All framework knowledge-base files (`benchmarks/*.md`, `FIRST_PRINCIPLES.md`, skills, guides) and all `vrmod.py lookup` queries MUST be **pure English**. Always translate non-English concepts into English keywords/phrases before calling `vrmod.py lookup` (player-facing mod UI and release READMEs remain bilingual EN + ZH where applicable).
+
 ## Quick lookup commands
 
 Run from the repository root (`D:\AIProject\VRModmaker`):
 
 ```powershell
+# Tier-0 always-read VR Design First Principles (FP-01..FP-09) & Tier-1 English-only design benchmarks (DESIGN-###)
+.venv\Scripts\python.exe vrmod.py lookup --principles
+.venv\Scripts\python.exe vrmod.py lookup --design "grapple"
+.venv\Scripts\python.exe vrmod.py lookup --design "sniper scope"
+
+# Quick recall during coding/debugging (NOT for initial controls design — read vr-controls-design in full when designing)
+.venv\Scripts\python.exe vrmod.py lookup --controls "takeover"
+
 # Symptom -> failure-atlas.md (FAIL-*) and symptom-index.md
 .venv\Scripts\python.exe vrmod.py lookup --symptom "canted"
 
@@ -23,16 +33,24 @@ Run from the repository root (`D:\AIProject\VRModmaker`):
 
 # Custom-engine C++ hooking & architecture guide -> vendor/vrframework/guides/
 .venv\Scripts\python.exe vrmod.py lookup --guide "stereo"
-
-# Quick recall during coding/debugging (NOT for initial controls design — read vr-controls-design in full when designing)
-.venv\Scripts\python.exe vrmod.py lookup --controls "takeover"
 ```
 
-**Source-of-truth precedence:** Use `games/<slug>/` (10 living docs, including `GAMEPLAY_ANALYSIS.md` and `VR_DESIGN.md`) and `.agents/skills/` as authoritative; do not recreate `vr-modding-playbook`'s 13 internal fleet ledger files or read skills from `vendor/vr-modding-with-agents/skills/`. During VR experience design (`vr-game-design`), read `.agents/skills/vr-controls-design/` in full (small ~59 KB corpus), benchmark top VR games/mods, and run an independent SubAgent review; use `vrmod.py lookup` to route large technical corpora (`vr-modding-playbook` ~2.7 MB and `vrframework/guides/` ~429 KB).
+**Source-of-truth precedence:** Use `games/<slug>/` (10 living docs, including `GAMEPLAY_ANALYSIS.md` and `VR_DESIGN.md`) and `.agents/skills/` as authoritative; do not recreate `vr-modding-playbook`'s 13 internal fleet ledger files or read skills from `vendor/vr-modding-with-agents/skills/`. During VR experience design (`vr-game-design`), always read `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md` (`FP-01`–`FP-09`, ~6 KB) and `.agents/skills/vr-controls-design/` (~59 KB) in full, recall `DESIGN-###` precedents via English-only `vrmod.py lookup --design`, and run an independent SubAgent review; use `vrmod.py lookup` to route large technical corpora (`vr-modding-playbook` ~2.7 MB and `vrframework/guides/` ~429 KB).
 
 Each lookup caps matches so context stays small. Open only the specific line range referenced in the output.
 
-## Routing table
+## Unified Knowledge Base Routing Table (6 English-Only Entry Points)
+
+| Retrieval Flag / Entry | Target Corpus | Primary Use |
+| --- | --- | --- |
+| `--design "<q>"` & `--principles` | `.agents/skills/vr-game-design/benchmarks/` (`FIRST_PRINCIPLES.md` Tier-0 `FP-01`–`FP-09` + `DESIGN-001`–`DESIGN-023` English-only cards) | Creative VR design recall, classic VR game/mod benchmarks, and novel-mechanic derivation (English keywords only) |
+| `--controls "<q>"` *(read full during design)* | `.agents/skills/vr-controls-design/` (~59 KB, 14 files) | Archetype camera/input rules, body zones, takeovers, comfort defaults |
+| `--symptom "<q>"` | `vendor/vr-modding-playbook/docs/failure-atlas.md` (`FAIL-*`) & `docs/symptom-index.md` | Symptom -> cheap discriminating test -> root cause |
+| `--pattern "<q>"` | `vendor/vr-modding-playbook/docs/pattern-catalog.md` (`CAM-*`, `STR-*`, etc.) | Reusable technical implementation recipes with stable IDs |
+| `--engine "<e>" --api "<a>"` | `vendor/vr-modding-playbook/tools/prior_art.py` (`sources.yml`) | Engine & graphics API prior art and framework selection |
+| `--guide "<q>"` | `vendor/vrframework/guides/` (~429 KB) | Custom/proprietary engine C++ hooking & `IEngineAdapter` architecture |
+
+## Direct playbook & reference paths
 
 | Need | Where to look |
 | --- | --- |

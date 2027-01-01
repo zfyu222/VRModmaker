@@ -1,12 +1,12 @@
 # VR Experience Design Blueprint — {{GAME_NAME}} (`{{GAME_SLUG}}`)
 
 Updated: {{DATE}}
-Follow `.agents/skills/vr-game-design/SKILL.md` and read `.agents/skills/vr-controls-design/` in full before writing this document.
+Follow `.agents/skills/vr-game-design/SKILL.md`: read `.agents/skills/vr-controls-design/` (~59 KB) and Tier-0 `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md` (`FP-01`–`FP-09`, open-evolving, ~6 KB) in full, then query `.agents/skills/vr-game-design/benchmarks/INDEX.md` + English-only `vrmod.py lookup --design "<english-mechanic>"` for every core mechanic family before writing this document.
 
 > **Pure VR Design Rules:**
 > - **Zero technical implementation details** — no hooks, memory offsets, D3D/OpenXR calls, or class names.
 > - **Do not self-censor for engineering difficulty or workload** — design the highest-quality, most fun, most immersive VR version of this game purely from the player's perspective.
-> - **Be creative & VR-native** — invent custom VR UI, diegetic displays, physical wheels/holsters/tools, and spatial interactions where they elevate the experience (referencing top VR games & flagship VR mods like *Half-Life 2 VR Mod*, *Half-Life: Alyx*, *NomaiVR*, *Skyrim VR + VRIK/HIGGS/Spell Wheel*, *SubmersedVR*, *Into the Radius*, *Moss*, *Demeo*, etc.).
+> - **Be creative & VR-native** — invent custom VR UI, diegetic displays, physical wheels/holsters/tools, and spatial interactions where they elevate the experience, citing matched `DESIGN-###` benchmarks (or deliberate deviations) and applying `FP-01`–`FP-09` (open-evolving) to any novel/unprecedented mechanics.
 > - **Mandatory SubAgent review** — must be audited and `APPROVED` by a fresh-context `VR Experience Reviewer` SubAgent before technical mapping (`CONTROLS.md`) or coding begins.
 
 ## 1. VR vision & core player fantasy
@@ -14,7 +14,29 @@ Follow `.agents/skills/vr-game-design/SKILL.md` and read `.agents/skills/vr-cont
 - **What this game should feel like in VR**: (Paint a vivid picture of putting on the headset and playing.)
 - **Core perspective & scale**: embodied first-person / third-person VR / tabletop diorama / context-switched hybrid — and why this fits `GAMEPLAY_ANALYSIS.md` best.
 - **Play postures**: standing/roomscale + seated support + left-handed parity.
-- **Key VR benchmark references**: (Which VR games/mods inspired specific design choices here, and why.)
+- **Recalled `DESIGN-###` benchmark citations & deviations**: (List every core mechanic family queried via `vrmod.py lookup --design`, the cited `DESIGN-###` card(s) and reference games/mods, plus rationale for any deliberate deviation.)
+
+| Mechanic Family | Cited `DESIGN-###` Card(s) | Applied Pattern or Deliberate Deviation |
+| --- | --- | --- |
+| *(e.g., On-foot traversal / gaps)* | *(`DESIGN-001`)* | *(HL2 hybrid smooth walk + Jump-Only Teleport; no default Full Teleport)* |
+
+### First-Principles Check (`FP-01`+) & Novel-Mechanic Derivations
+
+Verify the blueprint against the open, evolvable axes in `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md`, and for any **novel/unprecedented mechanic** with no `DESIGN-###` precedent, document its `FP-08` variable-to-mode derivation across all active axes (and note any newly discovered dimension that warrants adding/refining an `FP-##` axis):
+
+- [ ] `FP-01` Camera & Vestibular Comfort (`Head Orientation × Foreground Anchor × Passive Accel/Jump` -> 3-State / Stand-Beside 3D)
+- [ ] `FP-02` Optical, Scale & Embodiment Hygiene (stereo depth, PiP optics vs FOV zoom, 1:1 or diorama scale, near-clip clearance)
+- [ ] `FP-03` Spatial Information & UI Placement (`Glance Frequency × Info Density` -> Diegetic / Wrist / Handheld / World-Space Panel)
+- [ ] `FP-04` Sensorimotor Channel Decoupling (`Head = Look`, `6-DOF Hands = Aim/Ray`, `Stick = Move`; zero neck-as-mouse)
+- [ ] `FP-05` Interaction Physicality & Visible-Prop Gate (`Freq × Crisis × Fatigue × Real Visible 3D Prop?`; no invisible-prop miming + button fallback)
+- [ ] `FP-06` Locomotion & World-Invariant Conservation (HL2 hybrid default; collision + `S_before \ S_after` trigger symmetry + native button ownership)
+- [ ] `FP-07` Multimodal Feedback & Non-Forced Attention Guidance (Visual + `15–25 ms` Haptics + Spatial Audio + non-forced 360° sightline/audio cues)
+- [ ] `FP-08` Novel-Mechanic Derivation & Axis Evolution applied to every unprecedented mechanic below (or state `None — all mechanics covered by DESIGN-###`)
+- [ ] `FP-09` Narrative Tempo, Reading Load & Irreversible Commitment Guardrails (concurrent timed dialogue + configurable timer grace, `Hold-to-Commit` `~0.75s` for irreversible commits, glare-controlled legible comic/log cards, zero gratuitous physical busywork)
+
+| Novel Mechanic (No `DESIGN-###` Precedent) | Input Axes (Active `FP-##` Variables) | Derived VR Mode & Fallback |
+| --- | --- | --- |
+| *(e.g., Time-rewind dial)* | *(Free head / 1:1 scale / High glance × Low density / Med freq × Low crisis / Visible 3D prop)* | *(Wrist-turn 3D chronometer dial + detent haptics + spatial tick + stick fallback)* |
 
 ## 2. Scene-by-scene VR experience transformation
 

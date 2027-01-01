@@ -103,12 +103,16 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_lookup(args: argparse.Namespace) -> int:
-    if not any((args.symptom, args.pattern, args.engine, args.api, args.guide, args.controls)):
+    if not any(
+        (args.design, args.principles, args.symptom, args.pattern, args.engine, args.api, args.guide, args.controls)
+    ):
         sys.stderr.write(
-            "ERROR: Provide at least one of --symptom, --pattern, --engine, --api, --guide, or --controls.\n"
+            "ERROR: Provide at least one of --design, --principles, --controls, --symptom, --pattern, --engine, --api, or --guide.\n"
         )
         return 2
     res = lookup_playbook(
+        design=args.design,
+        principles=args.principles,
         symptom=args.symptom,
         pattern=args.pattern,
         engine=args.engine,
@@ -118,7 +122,7 @@ def _cmd_lookup(args: argparse.Namespace) -> int:
         limit=args.limit,
     )
     if args.json:
-        print(json.dumps(res, indent=2))
+        print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
         print(format_lookup_text(res))
     return 0
@@ -635,7 +639,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_stat.add_argument("--games-root", help="Override games root directory.")
     p_stat.set_defaults(func=_cmd_status)
 
-    p_lk = sub.add_parser("lookup", help="Compact targeted lookup across playbook, vrframework guides, and controls docs.")
+    p_lk = sub.add_parser(
+        "lookup",
+        help="Compact English-only targeted lookup across VR design benchmarks/first principles, controls docs, playbook, and vrframework guides.",
+    )
+    p_lk.add_argument(
+        "--design",
+        help="Search .agents/skills/vr-game-design/benchmarks/ (DESIGN-### & FP-##) using English-only keywords/phrases (translate non-English concepts to English first).",
+    )
+    p_lk.add_argument(
+        "--principles",
+        action="store_true",
+        help="Print all Tier-0 always-read VR Design First Principles (FP-01..FP-09, open-evolving).",
+    )
     p_lk.add_argument("--symptom", help="Search playbook failure-atlas.md and symptom-index.md.")
     p_lk.add_argument("--pattern", help="Search playbook pattern-catalog.md by ID or keyword.")
     p_lk.add_argument("--engine", help="Query playbook prior_art.py by engine.")

@@ -33,6 +33,19 @@ Dump the game's real bindings before filling this table. Every physical/gesture 
 | --- | --- | --- | --- | --- | --- | --- |
 | *(populate after research)* | | | | | | |
 
+### 3.1 Native Button Ownership vs. Mod Intercept/Pass-Through Matrix *(Mandatory)*
+
+Audit **every** physical controller button, trigger, grip, shoulder, menu button, and stick axis before writing input-hook or XInput-masking code so mod shortcuts never silently break native prompts, tools, or vehicle controls (`BUG-025`-class button-masking regressions):
+
+- **Zero Silent Masking Rule:** Never zero, mask, or swallow a native button/trigger/axis unless the mod **fully owns and re-implements every native role** of that input across all gameplay contexts (on-foot, tools, vehicles, menus, dialogues).
+- **Context-Gated Intercepts:** When a mod action shares a native button (e.g., grip/trigger/shoulder/menu), gate interception strictly to the exact mod context (or chord/hold) and pass raw native input cleanly through in all other states.
+- **Release-to-Rearm & World-First Priority:** Intercepted inputs must require release-to-rearm across state transitions, and shared-button body zones must yield to focused world interactables.
+
+| Physical Button / Trigger / Axis | Native Game Role(s) (All Contexts) | Mod Action (if any) | Ownership (`Pass-Through` / `Context-Gated Intercept` / `Full Mod Ownership`) | Conflict & Pass-Through Guard |
+| --- | --- | --- | --- | --- |
+| *(e.g., Left Trigger / LT)* | *(Tool zoom / Vehicle brake)* | *(None / Wrist quick-open chord)* | *(Pass-Through)* | *(Never masked; raw trigger always reaches native tool & vehicle handlers)* |
+| *(e.g., Right Grip / RB)* | *(Context interact / Climb hold)* | *(Holster grab when unfocused)* | *(Context-Gated Intercept)* | *(World interactable focused -> pass-through; holster grab only when world target empty + release-to-rearm)* |
+
 ## 4. Mandatory comfort & anti-nausea checklist
 
 Any nausea-inducing defect is **Severity 1** and preempts new features (`vr-feedback-loop`).

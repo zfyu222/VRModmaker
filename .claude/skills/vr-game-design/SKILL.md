@@ -26,29 +26,45 @@ Walk through the flat-screen game **chronologically from Boot/Title → Prologue
 - **Flat-to-VR friction list**: every flat-screen mechanic that causes nausea, eye strain,
   clumsiness, or immersion breaks if left unchanged.
 
-## Step 2 — Full-read VR design fundamentals + benchmark top VR games/mods
+## Step 2 — Full-read VR fundamentals, Tier-0 First Principles & `DESIGN-###` benchmark recall
+
+> **Standing Rule — English-Only Knowledge Base & Lookup:** All framework knowledge-base files (`benchmarks/*.md`, `FIRST_PRINCIPLES.md`, skills, guides) and all `vrmod.py lookup` queries MUST be **pure English**. Always translate non-English gameplay concepts into English keywords/phrases before calling `vrmod.py lookup` (player-facing mod UI and release READMEs remain bilingual EN + ZH where applicable).
 
 Before writing `VR_DESIGN.md`:
 
 1. **Read `.agents/skills/vr-controls-design/` in full** (~59 KB across all 14 files — do NOT rely
    on fragment keyword lookup during design). Absorb all comfort, camera-takeover, archetype,
    handedness, body-zone, and interaction principles.
-2. **Benchmark exemplary VR games and flagship VR mods** whenever a mechanic is non-obvious or
-   can be elevated with creative VR-native UI/mechanics. Do not settle for flat menus or button-only
-   ports when a VR-native design would shine. Web-search additional precedents if this game has an
-   unusual genre or system.
+2. **ALWAYS read [benchmarks/FIRST_PRINCIPLES.md](benchmarks/FIRST_PRINCIPLES.md) (`FP-01`+, currently `FP-01`–`FP-09`, ~6 KB) in full**
+   for **every** game. This is an **open, bottom-up, evolvable** Tier-0 generative compass of
+   independent perceptual/physical decision axes distilled from classic VR games/mods and headset
+   evidence (plus `FP-08` novel-mechanic derivation & axis evolution). It ensures unprecedented
+   mechanics lacking a prior `DESIGN-###` benchmark are derived cleanly from first principles rather
+   than defaulting to lazy flat-screen ports.
+3. **Mandatory `DESIGN-###` benchmark recall (on-demand Tier-1 library, English-only):**
+   - Extract the game's core mechanic families from `GAMEPLAY_ANALYSIS.md` (e.g., locomotion,
+     grappling/ziplines, weapons/scopes/archery/melee, cockpits/vehicles, tools/map/walkie-talkie,
+     inventory/backpacks, puzzles, cutscenes, third-person/tabletop).
+   - Consult [benchmarks/INDEX.md](benchmarks/INDEX.md) and run English-only programmatic recall
+     for each mechanic family (read only the matched `DESIGN-###` card line ranges):
+     ```powershell
+     .venv\Scripts\python.exe vrmod.py lookup --design "<english-mechanic-query>"
+     .venv\Scripts\python.exe vrmod.py lookup --principles
+     ```
+   - **Cite every matched `DESIGN-###` ID** in `VR_DESIGN.md` (or explicitly justify deliberate
+     deviations when this game's identity calls for a different choice). Web-search additional
+     precedents only if a genre/mechanic sits outside the library and `FP-08` needs extra context.
 
-| Mechanic / challenge | Exemplary VR references to study & adapt |
-| --- | --- |
-| Fast weapon switching (many weapons, FPS/action) | *Half-Life 2 VR Mod* (over-shoulder/radial VR weapon wheel + physical holsters), *Half-Life: Alyx* (quick wrist flick weapon wheel) |
-| Item grabbing, distant pickups, looting | *Half-Life: Alyx* (gravity gloves / flick-pull), *Skyrim VR + HIGGS* (physical hand grab + distance pull + over-shoulder backpack stow), *Into the Radius* (physical chest/hip pouch & backpack) |
-| Manual vs. fast reload & two-handed weapons | *Half-Life 2 VR Mod*, *Pavlov*, *Vertigo 2* (magnetic two-hand snap, optional arcade hip-reload alongside manual mag/bolt) |
-| Spells, abilities, quick-slots, consumables | *Skyrim VR + Spell Wheel VR* (3D spatial orb wheel around hand), *Alyx* (wrist pockets & physical syringe/grenade use), *Blade & Sorcery* |
-| Diegetic HUD & minimal eye strain | *Half-Life: Alyx* (glove/wrist health & resin), *Dead Space* / *Lone Echo* (wrist/equipment displays), *Subnautica SubmersedVR* (spatial floating/wrist gauges + handheld PDA) |
-| Tools, exploration, vehicles & cockpits | *Outer Wilds NomaiVR* (physical belt tools, diegetic translator/signalscope, physical cockpit controls), *VTOL VR* (virtual stick/throttle/switches), *SubmersedVR* |
-| Melee, shields, climbing, physics feel | *Boneworks* / *Bonelab*, *Blade & Sorcery*, *Asgard's Wrath 2*, *The Walking Dead: Saints & Sinners* |
-| Third-person, tabletop, diorama, strategy | *Moss* (embodied presence assisting a miniature hero + physical world interaction), *Demeo* (grab-to-pan/rotate/zoom tabletop board, tilted hand cards), *Astro Bot* |
-| Cutscenes, conversations, menus, maps | *Resident Evil 4 VR* / *RE2/3/7/8 VR* (clean cinema screen for pre-rendered/forced-camera cuts, world-space interactable panels), *Into the Radius* (physical handheld map/notebook) |
+### Unified Knowledge Base Routing (6 English-Only Retrieval Entry Points)
+
+| Entry Point | Corpus / Scope | When to Use |
+| --- | --- | --- |
+| `FIRST_PRINCIPLES.md` (`--principles`) + `--design "<q>"` | `.agents/skills/vr-game-design/benchmarks/` (`FP-01`–`FP-09` Tier-0 always-read + `DESIGN-001`–`DESIGN-023` Tier-1 English-only cards) | **Design phase (`vr-game-design`)** — always load `FP-01`–`FP-09`; recall `DESIGN-###` with English keywords per mechanic family |
+| `--controls "<q>"` *(full read during design)* | `.agents/skills/vr-controls-design/` (~59 KB, 14 files) | **Read in full** during design; `--controls` for quick mid-coding/bug-fix recall |
+| `--symptom "<q>"` | `vendor/vr-modding-playbook/docs/failure-atlas.md` (`FAIL-*`) & `symptom-index.md` | Stereo/render/camera bug differential diagnosis |
+| `--pattern "<q>"` | `vendor/vr-modding-playbook/docs/pattern-catalog.md` (`CAM-*`, `STR-*`, etc.) | Proven technical implementation recipes |
+| `--engine "<e>" --api "<a>"` | `vendor/vr-modding-playbook/tools/prior_art.py` | Engine/graphics-API prior art & route selection |
+| `--guide "<q>"` | `vendor/vrframework/guides/` (~429 KB) | Custom-engine C++ hooking & adapter architecture |
 
 ## Step 3 — Lightweight dual-perspective brainstorm & pure VR blueprint (`VR_DESIGN.md`)
 
@@ -117,6 +133,12 @@ purity** and tags every feature **`P0` (Must-Ship Signature VR Experience & Comf
   never permanent black-bordered boxes or flat cinematic letterbox bars in 3D VR), pair native flat
   prompts with an unobtrusive **runtime companion VR prompt badge** (visible only when a native
   hint is active), and confirm hover/clicks with crisp visual highlight + a `15–25 ms` haptic tick.
+- **Benchmark traceability & First-Principles derivation (`DESIGN-###` + `FP-01`–`FP-09`)**:
+  cite every matched `DESIGN-###` card from Step 2 (or justify deliberate deviations), verify the
+  entire blueprint against [benchmarks/FIRST_PRINCIPLES.md](benchmarks/FIRST_PRINCIPLES.md), and for
+  every **novel/unprecedented mechanic** with no `DESIGN-###` precedent, apply **`FP-08`** to derive
+  the VR mode across all active orthogonal decision axes (`FP-01`+) and document the derivation in
+  `VR_DESIGN.md`.
 - **Readable vision**: anyone reading `VR_DESIGN.md` should be able to vividly picture how the game
   looks, feels, and plays once inside the headset.
 
@@ -126,9 +148,10 @@ Before creating `CONTROLS.md` or writing any mod code, launch a **fresh-context 
 (role: `VR Experience Reviewer`, read-only) to critically audit `VR_DESIGN.md`.
 
 Give the reviewer SubAgent:
-1. Paths to `games/<slug>/GAMEPLAY_ANALYSIS.md`, `games/<slug>/VR_DESIGN.md`, and `.agents/skills/vr-controls-design/`.
+1. Paths to `games/<slug>/GAMEPLAY_ANALYSIS.md`, `games/<slug>/VR_DESIGN.md`, `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md`, `.agents/skills/vr-game-design/benchmarks/INDEX.md`, and `.agents/skills/vr-controls-design/`.
 2. The exact review rubric below:
    - **Coverage against original gameplay**: Is every gameplay loop, context, camera takeover, UI screen, item/weapon type, and edge case from `GAMEPLAY_ANALYSIS.md` accounted for?
+   - **Benchmark recall & First-Principles compliance (`DESIGN-###` & `FP-01`–`FP-09`)**: Were all relevant `DESIGN-###` benchmarks from `benchmarks/INDEX.md` / `vrmod.py lookup --design` actually consulted and cited (with clear rationale for any deviation)? For every **novel/unprecedented mechanic** lacking a precedent, did the Designer apply `FP-08` across all active axes (`FP-01`+) rather than falling back to a flat-screen port?
    - **VR-native ambition & creativity**: Did the author settle for lazy flat-screen ports anywhere a custom VR-native UI or spatial mechanic (like HL2VR weapon wheels, diegetic wrist displays, handheld maps, physical holsters/tools) would clearly make the experience far better?
    - **Comfort & anti-nausea rigor**: Does the design follow the **Three-State VR Camera & Comfort Law** (zero shake/sway + cockpit reference exemption in State 1; continuous acceleration/angular-velocity vignette + level horizon for unanchored/high-accel passive traversal like grappling/ziplines in State 2; world-locked 2D Cinema only on genuine forced head-lock with `< 0.25 s` anti-flicker hysteresis in State 3)? Any remaining forced roll, zero-depth HUD, eye strain, or "gorilla arm" fatigue traps? Are seated, standing, and left-handed players served?
    - **Gameplay tempo & ergonomics**: Do the proposed VR mechanics match the game's pacing and feel fun across hours of play, with clean button fallbacks?

@@ -57,6 +57,10 @@ def controls_skill_dir() -> Path:
     return SKILLS_DIR / "vr-controls-design"
 
 
+def design_benchmarks_dir() -> Path:
+    return SKILLS_DIR / "vr-game-design" / "benchmarks"
+
+
 def vrref_tests_exe() -> Path:
     return playbook_root() / "reference" / "build-nmake" / "vrref_tests.exe"
 
