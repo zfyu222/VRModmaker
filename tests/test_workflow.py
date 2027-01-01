@@ -1563,7 +1563,7 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
                 f"Benchmark mirror SHA-256 mismatch: {rel}",
             )
 
-        # Tier-0 FIRST_PRINCIPLES.md exists, stays lean, is open/evolvable, has >=9 unique FP-## axes, and is linked from SKILL.md & INDEX.md
+        # Tier-0 FIRST_PRINCIPLES.md exists, stays lean, is open/evolvable, has >=10 unique FP-## axes, and is linked from SKILL.md & INDEX.md
         fp_path = a_bench / "FIRST_PRINCIPLES.md"
         self.assertTrue(fp_path.is_file())
         self.assertLessEqual(fp_path.stat().st_size, 8000, "FIRST_PRINCIPLES.md should stay ultra-lean (<8 KB)")
@@ -1571,8 +1571,8 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
         self.assertIn("Evolution Rule", fp_text)
         fp_ids = re.findall(r"^##\s+(FP-\d{2})\s*:", fp_text, flags=re.MULTILINE)
         self.assertEqual(len(fp_ids), len(set(fp_ids)), f"Duplicate FP-## IDs: {fp_ids}")
-        self.assertGreaterEqual(len(fp_ids), 9)
-        for i in range(1, 10):
+        self.assertGreaterEqual(len(fp_ids), 10)
+        for i in range(1, 11):
             self.assertIn(f"FP-{i:02d}", fp_ids)
 
         # English-only KB policy: zero CJK characters inside benchmarks/*.md
@@ -1594,9 +1594,10 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
             self.assertIn("english-only", doc_text, f"Standing English-only KB/lookup rule missing from {doc_rel}")
             self.assertIn("translate non-english", doc_text, f"Translation guidance missing from {doc_rel}")
 
-        # Templates include FP-09 and Native Button Ownership Matrix
+        # Templates include FP-09, FP-10, and Native Button Ownership Matrix
         vr_design_tpl = (REPO_ROOT / "templates" / "VR_DESIGN.md").read_text(encoding="utf-8")
         self.assertIn("FP-09", vr_design_tpl)
+        self.assertIn("FP-10", vr_design_tpl)
         controls_tpl = (REPO_ROOT / "templates" / "CONTROLS.md").read_text(encoding="utf-8")
         self.assertIn("Native Button Ownership vs. Mod Intercept/Pass-Through Matrix", controls_tpl)
         self.assertIn("Zero Silent Masking Rule", controls_tpl)
@@ -1641,22 +1642,24 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
                 self.assertIn(cid, index_text, f"{cid} not indexed in benchmarks/INDEX.md")
 
         self.assertEqual(len(seen_ids), len(set(seen_ids)), f"Duplicate DESIGN-### IDs: {seen_ids}")
-        self.assertGreaterEqual(len(seen_ids), 23)
+        self.assertGreaterEqual(len(seen_ids), 25)
+        self.assertIn("DESIGN-024", seen_ids)
+        self.assertIn("DESIGN-025", seen_ids)
 
     def test_lookup_design_and_principles_english_recall(self) -> None:
-        # lookup --help states English-only policy & FP-01..FP-09
+        # lookup --help states English-only policy & FP-01..FP-10
         hlp = _run_cli("lookup", "--help")
         self.assertEqual(hlp.returncode, 0, hlp.stderr)
         self.assertIn("English-only", hlp.stdout)
-        self.assertIn("FP-01..FP-09", hlp.stdout)
+        self.assertIn("FP-01..FP-10", hlp.stdout)
 
-        # --principles lists all active FP-## axes cleanly (open set, >=9)
+        # --principles lists all active FP-## axes cleanly (open set, >=10)
         pr = _run_cli("lookup", "--principles", "--json")
         self.assertEqual(pr.returncode, 0, pr.stderr)
         pr_data = json.loads(pr.stdout)
         fp_ids = [item["id"] for item in pr_data["principles"]["items"]]
-        self.assertGreaterEqual(len(fp_ids), 9)
-        self.assertEqual(fp_ids[:9], [f"FP-{i:02d}" for i in range(1, 10)])
+        self.assertGreaterEqual(len(fp_ids), 10)
+        self.assertEqual(fp_ids[:10], [f"FP-{i:02d}" for i in range(1, 11)])
 
         # Crisp English mechanic & pilot queries must recall the right card at rank #1
         expected_top1 = {
@@ -1681,8 +1684,18 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
             "cutscene camera takeover": "DESIGN-021",
             "novel": "FP-08",
             "DESIGN-014": "DESIGN-014",
+            "DESIGN-024": "DESIGN-024",
+            "DESIGN-025": "DESIGN-025",
             "FP-01": "FP-01",
             "FP-09": "FP-09",
+            "FP-10": "FP-10",
+            # SW2 pilot precision, stemming, and modifier-dampening regression queries
+            "bullet time slow motion": "DESIGN-024",
+            "chi magic spell": "DESIGN-019",
+            "dual wielding": "DESIGN-024",
+            "rpg inventory upgrade crafting": "DESIGN-025",
+            "floating damage numbers enemy health bar": "FP-10",
+            "hub fast travel": "DESIGN-025",
         }
         for query, expected_id in expected_top1.items():
             proc = _run_cli("lookup", "--design", query, "--limit", "5", "--json")
@@ -1695,6 +1708,77 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
                 expected_id,
                 f"Expected {expected_id} at #1 for {query!r}, got {[(m['id'], m['score']) for m in matches[:3]]}",
             )
+
+        # Direct unit checks for word-boundary precision & light English stemming
+        from vrmod_lib.playbook import _match_term_tokens, _word_tokens
+
+        self.assertEqual(_match_term_tokens(["motion"], _word_tokens("locomotion")), (False, False))
+        self.assertEqual(_match_term_tokens(["chi"], _word_tokens("branching dialogue")), (False, False))
+        self.assertEqual(_match_term_tokens(["two"], _word_tokens("Firewatch VR (TwoForksVR)")), (False, False))
+        for q_word, doc_word in (
+            ("wielding", "dual wield"),
+            ("sliding", "slide rail"),
+            ("climbing", "climb ledge"),
+            ("throwing", "throw assist"),
+            ("crafting", "craft gem"),
+        ):
+            matched, _ = _match_term_tokens([q_word], _word_tokens(doc_word))
+            self.assertTrue(matched, f"Expected stem match for {q_word!r} in {doc_word!r}")
+
+        # Negative word-boundary & modifier-dampening guards (must NOT false-hit substrings)
+        forbidden_hits = {
+            "bullet time slow motion": {"DESIGN-001", "FP-06"},
+            "chi magic spell": {"DESIGN-016", "FP-09"},
+        }
+        for query, bad_ids in forbidden_hits.items():
+            proc = _run_cli("lookup", "--design", query, "--limit", "10", "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            hit_ids = {m["id"] for m in json.loads(proc.stdout)["design"]["matches"]}
+            self.assertEqual(
+                hit_ids & bad_ids,
+                set(),
+                f"Word-boundary false hit for {query!r}: {hit_ids & bad_ids} in {hit_ids}",
+            )
+        bt_top3 = {
+            m["id"]
+            for m in json.loads(
+                _run_cli("lookup", "--design", "bullet time slow motion", "--limit", "3", "--json").stdout
+            )["design"]["matches"]
+        }
+        self.assertNotIn("DESIGN-006", bt_top3)
+
+        cs_top3 = {
+            m["id"]
+            for m in json.loads(
+                _run_cli("lookup", "--design", "chainsaw two handed melee", "--limit", "3", "--json").stdout
+            )["design"]["matches"]
+        }
+        self.assertNotIn("DESIGN-016", cs_top3)
+        self.assertTrue({"DESIGN-009", "DESIGN-012"}.issubset(cs_top3))
+
+        # Generic modifier dampening: DESIGN-008 must NOT rank #1 for hub fast travel or fast sprint slide,
+        # and DESIGN-009 must NOT outrank DESIGN-024 or DESIGN-013 for dual wielding
+        for query, forbidden_top1 in (
+            ("hub fast travel", "DESIGN-008"),
+            ("fast sprint slide", "DESIGN-008"),
+        ):
+            proc = _run_cli("lookup", "--design", query, "--limit", "5", "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            matches = json.loads(proc.stdout)["design"]["matches"]
+            self.assertGreater(len(matches), 0)
+            self.assertNotEqual(
+                matches[0]["id"],
+                forbidden_top1,
+                f"{forbidden_top1} should not hijack #1 for {query!r}: {[(m['id'], m['score']) for m in matches[:3]]}",
+            )
+        dw_matches = json.loads(
+            _run_cli("lookup", "--design", "dual wielding", "--limit", "5", "--json").stdout
+        )["design"]["matches"]
+        dw_ids = [m["id"] for m in dw_matches]
+        self.assertEqual(dw_ids[0], "DESIGN-024")
+        self.assertIn("DESIGN-013", dw_ids)
+        if "DESIGN-009" in dw_ids:
+            self.assertLess(dw_ids.index("DESIGN-013"), dw_ids.index("DESIGN-009"))
 
         # Multi-card pilot queries must surface all key target cards in top results
         expected_top3_sets = {
@@ -1714,11 +1798,11 @@ class TestDesignBenchmarksAndFirstPrinciples(unittest.TestCase):
                 f"Expected {expected_ids} in top 3 for {query!r}, got {top3}",
             )
 
-        # "first principles" recalls all FP-01..FP-09
-        proc = _run_cli("lookup", "--design", "first principles", "--limit", "10", "--json")
+        # "first principles" recalls all FP-01..FP-10
+        proc = _run_cli("lookup", "--design", "first principles", "--limit", "12", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         ids = {m["id"] for m in json.loads(proc.stdout)["design"]["matches"]}
-        for i in range(1, 10):
+        for i in range(1, 11):
             self.assertIn(f"FP-{i:02d}", ids, f"FP-{i:02d} not recalled for 'first principles'")
 
         # Non-ASCII/CJK query emits a concise English-only hint when no strong hits match

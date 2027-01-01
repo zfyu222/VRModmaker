@@ -1,12 +1,12 @@
 # VR Design First Principles — Evolvable Generative Axes (`FP-01`+)
 
-> **Tier-0 Always-Read (Open & Evolvable, English-Only KB):** Load before every `VR_DESIGN.md`. Not a fixed count or checklist: these are bottom-up orthogonal perceptual/physical axes distilled from classic VR games/mods and headset evidence. **Evolution Rule:** add a new `FP-##` axis or refine existing ones whenever pilot evaluations or headset playtests uncover an unmodeled dimension.
+> **Tier-0 Always-Read (Open & Evolvable, English-Only KB):** Load before every `VR_DESIGN.md`. Open bottom-up orthogonal perceptual/physical axes from classic VR games/mods and headset evidence. **Evolution Rule:** add or refine `FP-##` axes whenever pilots or playtests reveal an unmodeled dimension.
 
 ## FP-01: Camera & Vestibular Comfort (Orientation × Anchor × Accel)
 
 - **Keywords:** first principles, camera model, vestibular, cockpit exemption, vignette, 2d cinema, stand-beside 3d, wake-up, camera takeover, drone, remote drone, remote camera, remote probe, cctv
 - **Benchmarks:** *HL2 VR*, *VTOL VR*, *RE4 VR*
-- **Axes (`Full 2D > 3D+Vignette > Full 3D VR`):** `Free head + calm` OR `stable anchor (cockpit/cabin/lift/boat-rail) at calm-moderate speed` -> **State 1 Full 3D** (no forced vignette; 0 shake/bob/sway); `Free + stick/unanchored/high-accel` -> **State 2 3D + Accel Vignette** (0° roll/FOV warp, tunable); `Locked + decouplable` -> **Stand-Beside 3D**; `Locked + un-decouplable (>=0.25s)` -> **State 3 World-Locked 2D Cinema** (prompt release). Remote/disembodied camera control (drones, probes, CCTV) defaults to an in-world State 1 3D monitor/periscope viewport (zero out-of-body sickness), with horizon-locked full-immersion drone view opt-in.
+- **Axes (`Full 2D > 3D+Vignette > Full 3D VR`):** `Free head + calm` OR `stable anchor (cockpit/cabin/lift/boat-rail) at calm-moderate speed` -> **State 1 Full 3D** (no forced vignette; 0 shake/bob/sway); `Free + stick/unanchored/high-accel` -> **State 2 3D + Accel Vignette** (0° roll/FOV warp, tunable); `Locked + decouplable` -> **Stand-Beside 3D**; `Locked + un-decouplable (>=0.25s)` -> **State 3 World-Locked 2D Cinema** (prompt release). Remote cameras (drones, probes, CCTV) default to an in-world State 1 3D monitor/periscope (horizon-locked drone view opt-in). Forced 360° spin melee specials prefer horizon-locked external VFX over State 3 2D cuts; bullet-time scales `simDt` only while keeping HMD & UI at full-rate `rawDt`.
 
 ## FP-02: Optical, Scale & Embodiment Hygiene (Depth × Optics × Scale)
 
@@ -30,7 +30,7 @@
 
 - **Keywords:** first principles, physicality model, gorilla arm, hybrid intent-assisted, prop visibility, invisible prop, miming
 - **Benchmarks:** *Alyx*, *HL2 VR*, *HIGGS*, *TwoForksVR*, *Team Beef*
-- **Axes (seated/left-handed + button fallback):** `Low-Med freq × Low crisis/fatigue` -> **Pure Physical 1:1**; `High freq/crisis × Mod reach` -> **Hybrid Intent-Assisted** (gravity-gloves, magnetic snap, radial/orb wheel, throw assist); `Extreme freq/reflex/grind/Gorilla-Arm` -> **Crisp Button**. **Visible-Prop Gate:** physicalize 1-click actions **only** when a visible non-static 3D prop/proxy moves in hand + haptics; else honest 1-click VR.
+- **Axes (seated/left-handed + button fallback):** `Low-Med freq × Low crisis/fatigue` -> **Pure Physical 1:1**; `High freq/crisis × Mod reach` -> **Hybrid Intent-Assisted** (gravity-gloves, magnetic snap, radial/orb wheel, throw assist); `Extreme freq/reflex/grind/Gorilla-Arm` -> **Crisp Button**. **Visible-Prop Gate:** physicalize 1-click actions **only** when a visible non-static 3D prop/proxy moves in hand + haptics; else honest 1-click VR. High-volume looter-fountain pickups use Hold-to-Sweep cone vacuum, and Akimbo dual-wielding requires no-third-hand reload paths.
 
 ## FP-06: Locomotion & World-Invariant Conservation
 
@@ -54,4 +54,10 @@
 
 - **Keywords:** first principles, narrative tempo, reading load, hold-to-commit, dialogue, dialogue choice, branching dialogue, radio, comic, comic journal, codex
 - **Benchmarks:** *Firewatch VR (TwoForksVR)*, *Half-Life: Alyx*, *Red Matter 2*
-- **Rule:** Timed branching dialogue must support non-blocking/concurrent selection while walking/driving plus configurable timer grace (`+25% / +100% / pause-on-open`). Irreversible narrative/moral/save-overwrite commits require deliberate `Hold-to-Commit` (`~0.75s`) to prevent accidental VR gaze/trigger misfires. Dense text, logs, and comic/panel viewers need high-contrast legible cards at comfortable depth with glare-controlled backing. Protect slow-burn narrative flow from gratuitous physical busywork.
+- **Rule:** Timed branching dialogue supports non-blocking selection while moving plus timer grace (`+25% / +100% / pause-on-open`). Irreversible narrative/moral/save commits require `Hold-to-Commit` (`~0.75s`). Extend `Hold-to-Commit` (`~0.75s`) to irreversible high-value economy/crafting actions (sell-all-junk, orb rerolls/upgrades). Dense text/logs/comics need legible depth-comfortable cards with glare-controlled backing; protect slow-burn narrative flow from gratuitous busywork.
+
+## FP-10: Stereo Visual-Budget, Worldspace Telemetry Culling & Live Co-op Continuity
+
+- **Keywords:** first principles, floating damage numbers, damage numbers, enemy health bar, health bar, visual clutter, stereo budget, fullscreen filter, stealth filter, fury filter, horde, 360 threat, coop, co-op, multiplayer, non-pausing menu, boss warp
+- **Benchmarks:** *Shadow Warrior 2 VR*, *Deep Rock Galactic VR*, *Borderlands 2 VR*
+- **Axes (`Entity/VFX Density × Stereo Depth × Pauseability`):** Cull dense worldspace damage numbers & enemy health bars to the center frustum (`~55°`) with edge fade-out and configurable density tiers; replace full-screen stealth/fury/low-HP filters with arm/edge stereo-safe diegetic cues; use 360° peripheral threat arcs + spatial audio priority; keep non-pausing Co-op menus translucent with hit-alert borders, disable solo slow-mo in Co-op, and auto-close + short fade + release-to-rearm on forced teammate boss warps.

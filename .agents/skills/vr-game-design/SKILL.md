@@ -35,7 +35,7 @@ Before writing `VR_DESIGN.md`:
 1. **Read `.agents/skills/vr-controls-design/` in full** (~59 KB across all 14 files — do NOT rely
    on fragment keyword lookup during design). Absorb all comfort, camera-takeover, archetype,
    handedness, body-zone, and interaction principles.
-2. **ALWAYS read [benchmarks/FIRST_PRINCIPLES.md](benchmarks/FIRST_PRINCIPLES.md) (`FP-01`+, currently `FP-01`–`FP-09`, ~6 KB) in full**
+2. **ALWAYS read [benchmarks/FIRST_PRINCIPLES.md](benchmarks/FIRST_PRINCIPLES.md) (`FP-01`+, currently `FP-01`–`FP-10`, <8 KB) in full**
    for **every** game. This is an **open, bottom-up, evolvable** Tier-0 generative compass of
    independent perceptual/physical decision axes distilled from classic VR games/mods and headset
    evidence (plus `FP-08` novel-mechanic derivation & axis evolution). It ensures unprecedented
@@ -59,7 +59,7 @@ Before writing `VR_DESIGN.md`:
 
 | Entry Point | Corpus / Scope | When to Use |
 | --- | --- | --- |
-| `FIRST_PRINCIPLES.md` (`--principles`) + `--design "<q>"` | `.agents/skills/vr-game-design/benchmarks/` (`FP-01`–`FP-09` Tier-0 always-read + `DESIGN-001`–`DESIGN-023` Tier-1 English-only cards) | **Design phase (`vr-game-design`)** — always load `FP-01`–`FP-09`; recall `DESIGN-###` with English keywords per mechanic family |
+| `FIRST_PRINCIPLES.md` (`--principles`) + `--design "<q>"` | `.agents/skills/vr-game-design/benchmarks/` (`FP-01`–`FP-10` Tier-0 always-read + `DESIGN-001`–`DESIGN-025` Tier-1 English-only cards) | **Design phase (`vr-game-design`)** — always load `FP-01`–`FP-10`; recall `DESIGN-###` with English keywords per mechanic family |
 | `--controls "<q>"` *(full read during design)* | `.agents/skills/vr-controls-design/` (~59 KB, 14 files) | **Read in full** during design; `--controls` for quick mid-coding/bug-fix recall |
 | `--symptom "<q>"` | `vendor/vr-modding-playbook/docs/failure-atlas.md` (`FAIL-*`) & `symptom-index.md` | Stereo/render/camera bug differential diagnosis |
 | `--pattern "<q>"` | `vendor/vr-modding-playbook/docs/pattern-catalog.md` (`CAM-*`, `STR-*`, etc.) | Proven technical implementation recipes |
@@ -133,7 +133,7 @@ purity** and tags every feature **`P0` (Must-Ship Signature VR Experience & Comf
   never permanent black-bordered boxes or flat cinematic letterbox bars in 3D VR), pair native flat
   prompts with an unobtrusive **runtime companion VR prompt badge** (visible only when a native
   hint is active), and confirm hover/clicks with crisp visual highlight + a `15–25 ms` haptic tick.
-- **Benchmark traceability & First-Principles derivation (`DESIGN-###` + `FP-01`–`FP-09`)**:
+- **Benchmark traceability & First-Principles derivation (`DESIGN-###` + `FP-01`–`FP-10`)**:
   cite every matched `DESIGN-###` card from Step 2 (or justify deliberate deviations), verify the
   entire blueprint against [benchmarks/FIRST_PRINCIPLES.md](benchmarks/FIRST_PRINCIPLES.md), and for
   every **novel/unprecedented mechanic** with no `DESIGN-###` precedent, apply **`FP-08`** to derive
@@ -151,7 +151,7 @@ Give the reviewer SubAgent:
 1. Paths to `games/<slug>/GAMEPLAY_ANALYSIS.md`, `games/<slug>/VR_DESIGN.md`, `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md`, `.agents/skills/vr-game-design/benchmarks/INDEX.md`, and `.agents/skills/vr-controls-design/`.
 2. The exact review rubric below:
    - **Coverage against original gameplay**: Is every gameplay loop, context, camera takeover, UI screen, item/weapon type, and edge case from `GAMEPLAY_ANALYSIS.md` accounted for?
-   - **Benchmark recall & First-Principles compliance (`DESIGN-###` & `FP-01`–`FP-09`)**: Were all relevant `DESIGN-###` benchmarks from `benchmarks/INDEX.md` / `vrmod.py lookup --design` actually consulted and cited (with clear rationale for any deviation)? For every **novel/unprecedented mechanic** lacking a precedent, did the Designer apply `FP-08` across all active axes (`FP-01`+) rather than falling back to a flat-screen port?
+   - **Benchmark recall & First-Principles compliance (`DESIGN-###` & `FP-01`–`FP-10`)**: Were all relevant `DESIGN-###` benchmarks from `benchmarks/INDEX.md` / `vrmod.py lookup --design` actually consulted and cited (with clear rationale for any deviation)? For every **novel/unprecedented mechanic** lacking a precedent, did the Designer apply `FP-08` across all active axes (`FP-01`+) rather than falling back to a flat-screen port?
    - **VR-native ambition & creativity**: Did the author settle for lazy flat-screen ports anywhere a custom VR-native UI or spatial mechanic (like HL2VR weapon wheels, diegetic wrist displays, handheld maps, physical holsters/tools) would clearly make the experience far better?
    - **Comfort & anti-nausea rigor**: Does the design follow the **Three-State VR Camera & Comfort Law** (zero shake/sway + cockpit reference exemption in State 1; continuous acceleration/angular-velocity vignette + level horizon for unanchored/high-accel passive traversal like grappling/ziplines in State 2; world-locked 2D Cinema only on genuine forced head-lock with `< 0.25 s` anti-flicker hysteresis in State 3)? Any remaining forced roll, zero-depth HUD, eye strain, or "gorilla arm" fatigue traps? Are seated, standing, and left-handed players served?
    - **Gameplay tempo & ergonomics**: Do the proposed VR mechanics match the game's pacing and feel fun across hours of play, with clean button fallbacks?

@@ -650,7 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lk.add_argument(
         "--principles",
         action="store_true",
-        help="Print all Tier-0 always-read VR Design First Principles (FP-01..FP-09, open-evolving).",
+        help="Print all Tier-0 always-read VR Design First Principles (FP-01..FP-10, open-evolving).",
     )
     p_lk.add_argument("--symptom", help="Search playbook failure-atlas.md and symptom-index.md.")
     p_lk.add_argument("--pattern", help="Search playbook pattern-catalog.md by ID or keyword.")

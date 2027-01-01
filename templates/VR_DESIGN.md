@@ -1,12 +1,12 @@
 # VR Experience Design Blueprint — {{GAME_NAME}} (`{{GAME_SLUG}}`)
 
 Updated: {{DATE}}
-Follow `.agents/skills/vr-game-design/SKILL.md`: read `.agents/skills/vr-controls-design/` (~59 KB) and Tier-0 `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md` (`FP-01`–`FP-09`, open-evolving, ~6 KB) in full, then query `.agents/skills/vr-game-design/benchmarks/INDEX.md` + English-only `vrmod.py lookup --design "<english-mechanic>"` for every core mechanic family before writing this document.
+Follow `.agents/skills/vr-game-design/SKILL.md`: read `.agents/skills/vr-controls-design/` (~59 KB) and Tier-0 `.agents/skills/vr-game-design/benchmarks/FIRST_PRINCIPLES.md` (`FP-01`–`FP-10`, open-evolving, <8 KB) in full, then query `.agents/skills/vr-game-design/benchmarks/INDEX.md` + English-only `vrmod.py lookup --design "<english-mechanic>"` for every core mechanic family before writing this document.
 
 > **Pure VR Design Rules:**
 > - **Zero technical implementation details** — no hooks, memory offsets, D3D/OpenXR calls, or class names.
 > - **Do not self-censor for engineering difficulty or workload** — design the highest-quality, most fun, most immersive VR version of this game purely from the player's perspective.
-> - **Be creative & VR-native** — invent custom VR UI, diegetic displays, physical wheels/holsters/tools, and spatial interactions where they elevate the experience, citing matched `DESIGN-###` benchmarks (or deliberate deviations) and applying `FP-01`–`FP-09` (open-evolving) to any novel/unprecedented mechanics.
+> - **Be creative & VR-native** — invent custom VR UI, diegetic displays, physical wheels/holsters/tools, and spatial interactions where they elevate the experience, citing matched `DESIGN-###` benchmarks (or deliberate deviations) and applying `FP-01`–`FP-10` (open-evolving) to any novel/unprecedented mechanics.
 > - **Mandatory SubAgent review** — must be audited and `APPROVED` by a fresh-context `VR Experience Reviewer` SubAgent before technical mapping (`CONTROLS.md`) or coding begins.
 
 ## 1. VR vision & core player fantasy
@@ -32,7 +32,8 @@ Verify the blueprint against the open, evolvable axes in `.agents/skills/vr-game
 - [ ] `FP-06` Locomotion & World-Invariant Conservation (HL2 hybrid default; collision + `S_before \ S_after` trigger symmetry + native button ownership)
 - [ ] `FP-07` Multimodal Feedback & Non-Forced Attention Guidance (Visual + `15–25 ms` Haptics + Spatial Audio + non-forced 360° sightline/audio cues)
 - [ ] `FP-08` Novel-Mechanic Derivation & Axis Evolution applied to every unprecedented mechanic below (or state `None — all mechanics covered by DESIGN-###`)
-- [ ] `FP-09` Narrative Tempo, Reading Load & Irreversible Commitment Guardrails (concurrent timed dialogue + configurable timer grace, `Hold-to-Commit` `~0.75s` for irreversible commits, glare-controlled legible comic/log cards, zero gratuitous physical busywork)
+- [ ] `FP-09` Narrative Tempo, Reading Load & Irreversible Commitment Guardrails (concurrent timed dialogue + configurable timer grace, `Hold-to-Commit` `~0.75s` for irreversible narrative/economy/crafting commits, glare-controlled legible comic/log cards, zero gratuitous physical busywork)
+- [ ] `FP-10` Stereo Visual-Budget, Worldspace Telemetry Culling & Live Co-op Continuity (center-frustum `~55°` damage/health-bar culling + edge fade, diegetic cues over fullscreen stealth/fury filters, 360° peripheral threat arcs, translucent Co-op menus & safe boss-warp fade + release-to-rearm)
 
 | Novel Mechanic (No `DESIGN-###` Precedent) | Input Axes (Active `FP-##` Variables) | Derived VR Mode & Fallback |
 | --- | --- | --- |

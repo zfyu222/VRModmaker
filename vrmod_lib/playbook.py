@@ -24,16 +24,96 @@ _DESIGN_FIELD_RE = re.compile(
     r"^\s*(?:-\s*)?(?:\*\*([^*]+?):\*\*|([A-Za-z][A-Za-z0-9 /&\-]+?):)\s*(.*)$"
 )
 _DESIGN_TERM_RE = re.compile(r"[a-z0-9]+(?:[.\-_][a-z0-9]+)*")
+_WORD_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_GENERIC_MODIFIER_WORDS = frozenset(
+    {
+        "fast",
+        "slow",
+        "dual",
+        "floating",
+        "heavy",
+        "light",
+        "quick",
+        "full",
+        "high",
+        "low",
+    }
+)
 
 
 def _normalize_phrase(text: str) -> str:
     return re.sub(r"[\s\-_]+", " ", text.lower()).strip()
 
 
-def _has_whole_phrase(phrase: str, haystack: str) -> bool:
-    if not phrase or not haystack:
+def _word_tokens(text: str) -> list[str]:
+    return _WORD_TOKEN_RE.findall(text.lower())
+
+
+def _stem_forms(word: str) -> frozenset[str]:
+    """Return word plus conservative light-stemmed English variants for words >= 4 chars."""
+    w = word.lower()
+    forms = {w}
+    if len(w) < 4 or not w.isalpha():
+        return frozenset(forms)
+    if w.endswith("ies") and len(w) >= 5:
+        forms.add(w[:-3] + "y")
+    if w.endswith("ing") and len(w) >= 5:
+        base = w[:-3]
+        if len(base) >= 3:
+            forms.add(base)
+            if base[-1] == base[-2]:
+                forms.add(base[:-1])
+            if not base.endswith("e"):
+                forms.add(base + "e")
+    if w.endswith("ed") and len(w) >= 5:
+        base = w[:-2]
+        if len(base) >= 3:
+            forms.add(base)
+            forms.add(w[:-1])
+            if base[-1] == base[-2]:
+                forms.add(base[:-1])
+            if base.endswith("i") and len(base) >= 4:
+                forms.add(base[:-1] + "y")
+    if w.endswith("es") and len(w) >= 4:
+        if w.endswith(("shes", "ches", "xes", "zes", "sses", "ses")):
+            forms.add(w[:-2])
+        forms.add(w[:-1])
+    elif w.endswith("s") and len(w) >= 4 and not w.endswith(("ss", "us", "is")):
+        forms.add(w[:-1])
+    return frozenset(forms)
+
+
+def _tokens_match(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if len(a) < 4 or len(b) < 4:
         return False
-    return bool(re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", haystack))
+    return bool(_stem_forms(a) & _stem_forms(b))
+
+
+def _find_stemmed_phrase_spans(
+    phrase_tokens: list[str],
+    haystack_tokens: list[str],
+) -> tuple[list[tuple[int, int]], bool]:
+    """Return (matched_spans, has_exact_word_match) for contiguous word-boundary phrase tokens."""
+    n = len(phrase_tokens)
+    if n == 0 or len(haystack_tokens) < n:
+        return [], False
+    spans: list[tuple[int, int]] = []
+    has_exact = False
+    for idx in range(len(haystack_tokens) - n + 1):
+        window = haystack_tokens[idx : idx + n]
+        if window == phrase_tokens:
+            spans.append((idx, idx + n))
+            has_exact = True
+        elif all(_tokens_match(p, h) for p, h in zip(phrase_tokens, window)):
+            spans.append((idx, idx + n))
+    return spans, has_exact
+
+
+def _has_stemmed_phrase(phrase_tokens: list[str], haystack_tokens: list[str]) -> tuple[bool, bool]:
+    spans, exact = _find_stemmed_phrase_spans(phrase_tokens, haystack_tokens)
+    return bool(spans), exact
 
 
 def _tokens(text: str) -> list[str]:
@@ -354,114 +434,169 @@ def load_design_cards(root: Path | None = None) -> list[dict[str, Any]]:
     return cards
 
 
-def _match_term(term: str, haystack: str) -> tuple[bool, bool]:
-    """Return (matched, is_exact_boundary) for a lowercase English term in a lowercase haystack."""
-    if not term or not haystack:
+def _match_term_tokens(term_tokens: list[str], haystack_tokens: list[str]) -> tuple[bool, bool]:
+    """Return (matched, is_exact) using strict word-boundary token matching + light English stemming."""
+    if not term_tokens or not haystack_tokens:
         return False, False
-    variants = [term]
-    if "-" in term:
-        variants.append(term.replace("-", " "))
-    for var in variants:
-        if var in haystack:
-            exact = bool(re.search(rf"(?<![a-z0-9]){re.escape(var)}(?![a-z0-9])", haystack))
-            return True, exact
-    return False, False
+    return _has_stemmed_phrase(term_tokens, haystack_tokens)
 
 
 def _search_design_benchmarks(query: str, limit: int) -> list[dict[str, Any]]:
     cards = load_design_cards()
     raw_low = query.strip().lower()
-    raw_norm = _normalize_phrase(raw_low)
+    raw_tokens = _word_tokens(raw_low)
     terms = _design_query_terms(raw_low)
-    if not terms:
+    if not terms or not raw_tokens:
         return []
 
     scored: list[tuple[int, int, int, str, dict[str, Any]]] = []
     for card in cards:
         cid_low = card["id"].lower()
-        title_low = card["title"].lower()
-        title_norm = _normalize_phrase(title_low)
+        title_tokens = _word_tokens(card["title"])
         kw_low = card["keywords"].lower()
-        kw_norm_full = _normalize_phrase(kw_low)
+        kw_tokens_full = _word_tokens(kw_low)
         kw_items = [k.strip() for k in re.split(r"[,;/]", kw_low) if k.strip()]
-        kw_items_norm = [_normalize_phrase(k) for k in kw_items]
-        bm_low = card["benchmarks"].lower()
-        bm_norm = _normalize_phrase(bm_low)
-        core_low = f"{card['core_pattern']} {card['when_to_use']}".lower()
-        core_norm = _normalize_phrase(core_low)
-        pit_low = card["pitfalls"].lower()
+        kw_items_tokens = [_word_tokens(k) for k in kw_items]
+        kw_items_tokens = [toks for toks in kw_items_tokens if toks]
+        bm_tokens = _word_tokens(card["benchmarks"])
+        core_tokens = _word_tokens(f"{card['core_pattern']} {card['when_to_use']}")
+        pit_tokens = _word_tokens(card["pitfalls"])
 
         score = 0
         matched_terms = 0
+        phrase_covered_word_indices: set[int] = set()
 
         if raw_low == cid_low:
             score += 120
-        elif len(raw_norm) >= 2:
-            if _has_whole_phrase(raw_norm, title_norm):
-                score += 40
-            if raw_low in kw_items or raw_norm in kw_items_norm:
+        elif len(raw_tokens) >= 2:
+            hit_t, exact_t = _has_stemmed_phrase(raw_tokens, title_tokens)
+            if hit_t:
+                score += 40 if exact_t else 34
+                phrase_covered_word_indices.update(range(len(raw_tokens)))
+
+            exact_kw_item = any(toks == raw_tokens for toks in kw_items_tokens)
+            stemmed_kw_item = any(
+                len(toks) == len(raw_tokens) and all(_tokens_match(a, b) for a, b in zip(toks, raw_tokens))
+                for toks in kw_items_tokens
+            )
+            if exact_kw_item:
                 score += 48
-            elif _has_whole_phrase(raw_norm, kw_norm_full):
-                score += 34
-            if _has_whole_phrase(raw_norm, bm_norm):
-                score += 34
-            elif _has_whole_phrase(raw_norm, core_norm):
-                score += 12
+                phrase_covered_word_indices.update(range(len(raw_tokens)))
+            elif stemmed_kw_item:
+                score += 42
+                phrase_covered_word_indices.update(range(len(raw_tokens)))
+            else:
+                hit_k, exact_k = _has_stemmed_phrase(raw_tokens, kw_tokens_full)
+                if hit_k:
+                    score += 34 if exact_k else 28
+                    phrase_covered_word_indices.update(range(len(raw_tokens)))
 
-        # Multi-word English compound-phrase boost (e.g., "carry body", "remote drone",
-        # "optical zoom", "helmet visor", "dialogue choice", "laser designator", "camera takeover")
-        if len(terms) >= 2:
-            matched_phrases = [
-                kw_norm
-                for kw_norm in kw_items_norm
-                if " " in kw_norm and _has_whole_phrase(kw_norm, raw_norm)
-            ]
-            maximal_phrases = [
-                p
-                for p in dict.fromkeys(matched_phrases)
-                if not any(other != p and _has_whole_phrase(p, other) for other in matched_phrases)
-            ]
-            for phrase in maximal_phrases:
-                if phrase != raw_norm:
-                    score += 36
+            hit_b, exact_b = _has_stemmed_phrase(raw_tokens, bm_tokens)
+            if hit_b:
+                score += 34 if exact_b else 28
+                phrase_covered_word_indices.update(range(len(raw_tokens)))
+            else:
+                hit_c, _ = _has_stemmed_phrase(raw_tokens, core_tokens)
+                if hit_c:
+                    score += 12
+                    phrase_covered_word_indices.update(range(len(raw_tokens)))
 
+        # Multi-word English compound-phrase boost (e.g., "dual wielding", "bullet time",
+        # "slow motion", "hub fast travel", "enemy health bar", "floating damage numbers")
+        if len(raw_tokens) >= 2:
+            matched_phrase_entries: list[tuple[tuple[str, ...], list[tuple[int, int]], bool]] = []
+            seen_phrase_keys: set[tuple[str, ...]] = set()
+            for kw_toks in kw_items_tokens:
+                if len(kw_toks) < 2:
+                    continue
+                key = tuple(kw_toks)
+                if key in seen_phrase_keys:
+                    continue
+                spans, exact_p = _find_stemmed_phrase_spans(kw_toks, raw_tokens)
+                if spans:
+                    seen_phrase_keys.add(key)
+                    matched_phrase_entries.append((key, spans, exact_p))
+
+            # Keep only maximal matched phrases so sub-phrases don't double-score
+            all_spans = [sp for _, sps, _ in matched_phrase_entries for sp in sps]
+            for key, spans, exact_p in matched_phrase_entries:
+                is_subsumed = all(
+                    any((o_start <= s_start and o_end >= s_end and (o_start, o_end) != (s_start, s_end)) for o_start, o_end in all_spans)
+                    for s_start, s_end in spans
+                )
+                for s_start, s_end in spans:
+                    phrase_covered_word_indices.update(range(s_start, s_end))
+                if is_subsumed:
+                    continue
+                # Avoid double-adding if the full query already received the full-query exact/stemmed keyword bonus
+                covers_full_query = any(s == 0 and e == len(raw_tokens) for s, e in spans)
+                if not covers_full_query:
+                    score += 36 if exact_p else 30
+
+        # Build word-index span for each query term so we know whether a generic modifier
+        # word was matched inside a multi-word phrase or standalone.
+        term_word_cursor = 0
         for term in terms:
-            term_norm = _normalize_phrase(term)
+            t_tokens = _word_tokens(term)
+            if not t_tokens:
+                continue
+            t_start = term_word_cursor
+            t_end = term_word_cursor + len(t_tokens)
+            term_word_cursor = t_end
+
+            term_score = 0
             term_hit = False
-            if term == cid_low or (term in cid_low and len(term) >= 4):
-                score += 60
+
+            if term == cid_low:
+                term_score += 60
                 term_hit = True
 
-            hit, exact = _match_term(term, title_low)
+            hit, exact = _match_term_tokens(t_tokens, title_tokens)
             if hit:
-                score += 22 + (6 if exact else 0)
+                term_score += 28 if exact else 24
                 term_hit = True
 
-            if term in kw_items or term_norm in kw_items_norm:
-                score += 24
+            exact_kw_single = any(toks == t_tokens for toks in kw_items_tokens)
+            stemmed_kw_single = any(
+                len(toks) == len(t_tokens) and all(_tokens_match(a, b) for a, b in zip(toks, t_tokens))
+                for toks in kw_items_tokens
+            )
+            if exact_kw_single:
+                term_score += 24
+                term_hit = True
+            elif stemmed_kw_single:
+                term_score += 21
                 term_hit = True
             else:
-                hit, exact = _match_term(term, kw_low)
+                hit, exact = _match_term_tokens(t_tokens, kw_tokens_full)
                 if hit:
-                    score += 16 + (4 if exact else 0)
+                    term_score += 20 if exact else 17
                     term_hit = True
 
-            hit, exact = _match_term(term, bm_low)
+            hit, exact = _match_term_tokens(t_tokens, bm_tokens)
             if hit:
-                score += 16 + (4 if exact else 0)
+                term_score += 20 if exact else 17
                 term_hit = True
 
-            hit, _ = _match_term(term, core_low)
+            hit, exact = _match_term_tokens(t_tokens, core_tokens)
             if hit:
-                score += 6
+                term_score += 6 if exact else 5
                 term_hit = True
             else:
-                hit_p, _ = _match_term(term, pit_low)
+                hit_p, exact_p = _match_term_tokens(t_tokens, pit_tokens)
                 if hit_p:
-                    score += 3
+                    term_score += 3 if exact_p else 2
                     term_hit = True
 
             if term_hit:
+                is_standalone_generic = (
+                    len(t_tokens) == 1
+                    and t_tokens[0] in _GENERIC_MODIFIER_WORDS
+                    and not any(idx in phrase_covered_word_indices for idx in range(t_start, t_end))
+                )
+                if is_standalone_generic and len(raw_tokens) >= 2:
+                    term_score = max(1, term_score // 6)
+                score += term_score
                 matched_terms += 1
 
         if score <= 0:
@@ -596,7 +731,7 @@ def format_lookup_text(result: dict[str, Any]) -> str:
         ds = result["design"]
         matches = ds["matches"]
         fp_items = _list_first_principles()
-        fp_range = f"{fp_items[0]['id']}..{fp_items[-1]['id']}" if fp_items else "FP-01..FP-09"
+        fp_range = f"{fp_items[0]['id']}..{fp_items[-1]['id']}" if fp_items else "FP-01..FP-10"
         lines.append(f"=== Design benchmark lookup: {ds['query']!r} ===")
         lines.append(
             f"Tier-0 Always-Read Compass: {ds['first_principles_file']} ({fp_range}; use --principles)"
